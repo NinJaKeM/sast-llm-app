@@ -40,12 +40,13 @@ jobs:
           --sast.gate.sarif=/out/results.sarif
           --sast.gate.max-score=70
 
-      # Загружаем SARIF в Code Scanning даже если ворота провалились (if: always()).
-      # На приватном репозитории Code Scanning требует GitHub Advanced Security,
-      # поэтому шаг помечен continue-on-error — его сбой (например, «Advanced Security
-      # must be enabled») не валит сборку. Гейтит сборку только шаг security gate выше.
+      # Выгрузка в Code Scanning только на ПУБЛИЧНОМ репозитории: на приватном это
+      # требует GitHub Advanced Security, иначе шаг даёт ошибку «Resource not accessible
+      # by integration» (и связанные предупреждения codeql-action). На приватном репо
+      # шаг пропускается, а отчёт сохраняется артефактом ниже. continue-on-error оставлен
+      # как подстраховка. Гейтит сборку только шаг security gate выше.
       - name: Загрузить SARIF в GitHub Code Scanning
-        if: always()
+        if: ${{ always() && github.event.repository.private == false }}
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@v3
         with:
