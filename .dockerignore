@@ -1,0 +1,13 @@
+target/
+data/
+*.log
+.git/
+.gitignore
+.idea/
+*.iml
+.vscode/
+# Maven Wrapper в образе не нужен — используется mvn из базового образа
+.mvn/
+mvnw
+mvnw.cmd
+README.md

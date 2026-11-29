@@ -1,0 +1,30 @@
+# Профиль CLI (security gate): веб-сервер выключен, БД — в памяти.
+spring:
+  main:
+    web-application-type: none
+    banner-mode: "off"
+  datasource:
+    url: jdbc:h2:mem:gatedb
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+logging:
+  level:
+    root: WARN
+    org.hibernate: WARN
+    kz.kaznitu.sast: INFO
+
+sast:
+  gate:
+    # Порог: находки с итоговым приоритетом >= этого значения валят сборку.
+    max-score: ${SAST_GATE_MAX_SCORE:70}
+    # Необязательный путь для JSON-отчёта.
+    report: ${SAST_GATE_REPORT:}
+    # Необязательный путь для SARIF-отчёта (GitHub Code Scanning).
+    sarif: ${SAST_GATE_SARIF:}
+    # Префикс к путям файлов в SARIF (например, "src/"), чтобы они были относительны корня репозитория.
+    uri-prefix: ${SAST_GATE_URI_PREFIX:}

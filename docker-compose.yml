@@ -1,0 +1,35 @@
+services:
+  sast:
+    build: .
+    image: sast-llm-app:0.1.0
+    container_name: sast-llm-app
+    ports:
+      - "8080:8080"
+    environment:
+      # auto | anthropic | mock. Без ключа ниже работает mock-режим.
+      - SAST_LLM_PROVIDER=${SAST_LLM_PROVIDER:-auto}
+      - SAST_LLM_MODEL=${SAST_LLM_MODEL:-claude-opus-5-5}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    volumes:
+      - sast-data:/app/data
+      # Чтобы анализировать свой проект — раскомментируйте и укажите путь,
+      # затем POST /api/analyze с {"path": "/scan"}:
+      # - /путь/к/вашему/проекту:/scan:ro
+    restart: unless-stopped
+
+  # Security gate: разовый прогон сканера с кодом выхода (для CI/локальной проверки).
+  # Запуск:  docker compose --profile gate run --rm gate
+  # По умолчанию сканирует исходники самого проекта; поменяйте том и --path для своего кода.
+  gate:
+    build: .
+    image: sast-llm-app:0.1.0
+    profiles: ["gate"]
+    environment:
+      - SAST_LLM_PROVIDER=${SAST_LLM_PROVIDER:-mock}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./:/scan:ro
+    command: ["--spring.profiles.active=cli", "--path=/scan/src", "--sast.gate.max-score=70"]
+
+volumes:
+  sast-data:

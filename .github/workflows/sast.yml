@@ -1,0 +1,65 @@
+name: SAST Security Gate
+
+# Предполагается, что каталог sast-llm-app — корень репозитория.
+# Если приложение лежит в подкаталоге, укажите его в build-context и путях /scan ниже.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write   # нужно для загрузки SARIF в Code Scanning
+
+jobs:
+  sast-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Собрать образ SAST
+        run: docker build -t sast-llm-app:ci .
+
+      - name: Каталог для отчёта
+        run: mkdir -p sarif-out && chmod 777 sarif-out
+
+      # Основные ворота: сканируем исходники, пишем SARIF, код выхода гейтит сборку.
+      # uri-prefix=src/ делает пути в SARIF относительными корня репозитория,
+      # чтобы GitHub подсветил строки в файлах.
+      - name: Security gate + SARIF (исходники)
+        run: >
+          docker run --rm --user 0
+          -v "${{ github.workspace }}:/scan:ro"
+          -v "${{ github.workspace }}/sarif-out:/out"
+          -e SAST_LLM_PROVIDER=mock
+          sast-llm-app:ci
+          --spring.profiles.active=cli
+          --path=/scan/src
+          --sast.gate.uri-prefix=src/
+          --sast.gate.sarif=/out/results.sarif
+          --sast.gate.max-score=70
+
+      # Загружаем SARIF даже если ворота провалились (if: always()).
+      - name: Загрузить SARIF в GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: sarif-out/results.sarif
+          category: sast-llm
+
+      # Демонстрация: на заведомо уязвимом примере ворота должны срабатывать.
+      - name: Демонстрация на уязвимом примере (информационно)
+        continue-on-error: true
+        run: >
+          docker run --rm
+          -v "${{ github.workspace }}:/scan:ro"
+          -e SAST_LLM_PROVIDER=mock
+          sast-llm-app:ci
+          --spring.profiles.active=cli
+          --path=/scan/samples/vulnerable-springboot
+          --sast.gate.max-score=70
+
+# Чтобы использовать Claude вместо mock в CI:
+#   -e SAST_LLM_PROVIDER=anthropic -e ANTHROPIC_API_KEY=${{ secrets.ANTHROPIC_API_KEY }}
+# и добавьте секрет ANTHROPIC_API_KEY в настройках репозитория.

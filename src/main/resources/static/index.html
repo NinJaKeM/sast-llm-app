@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>SAST-LLM · анализ Spring Boot</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --panel2: #1e242c; --border: #2a313b;
+    --text: #e6e9ee; --muted: #9aa4b2; --accent: #4c8dff;
+    --crit: #e5484d; --high: #f76808; --med: #f0c000; --low: #30a46c; --info: #7b8794;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .layout { display: grid; grid-template-columns: 300px 1fr; min-height: calc(100vh - 57px); }
+  .sidebar { border-right: 1px solid var(--border); padding: 16px; overflow-y: auto; }
+  .main { padding: 24px; overflow-y: auto; }
+  .controls { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+  input[type=text] { width: 100%; padding: 9px 10px; background: var(--panel2); border: 1px solid var(--border);
+    border-radius: 7px; color: var(--text); font-size: 13px; }
+  button { padding: 9px 12px; border: none; border-radius: 7px; background: var(--accent); color: #fff;
+    font-size: 13px; cursor: pointer; font-weight: 500; }
+  button.secondary { background: var(--panel2); border: 1px solid var(--border); color: var(--text); }
+  button:hover { filter: brightness(1.1); }
+  button:disabled { opacity: .5; cursor: default; }
+  .runs-title { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 8px 0; }
+  .run-item { padding: 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; cursor: pointer; background: var(--panel); }
+  .run-item:hover { border-color: var(--accent); }
+  .run-item.active { border-color: var(--accent); background: var(--panel2); }
+  .run-item .path { font-size: 12px; color: var(--text); word-break: break-all; }
+  .run-item .meta { font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; }
+  .status { font-size: 10px; padding: 1px 6px; border-radius: 10px; text-transform: uppercase; letter-spacing: .4px; }
+  .status.QUEUED, .status.RUNNING { background: #243; color: #8fd; }
+  .status.DONE { background: #1d3b2a; color: #5fe0a0; }
+  .status.FAILED { background: #3b1d22; color: #ff8088; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 12px; margin-bottom: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .card .k { font-size: 12px; color: var(--muted); }
+  .card .v { font-size: 22px; font-weight: 600; margin-top: 4px; }
+  .sevbar { display: flex; height: 10px; border-radius: 6px; overflow: hidden; margin: 6px 0 18px; border: 1px solid var(--border); }
+  .sevbar span { display: block; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 20px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr.frow { cursor: pointer; }
+  tr.frow:hover { background: var(--panel); }
+  .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; color: #0b0d10; white-space: nowrap; }
+  .score { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px; color: var(--muted); }
+  .detail { background: var(--panel2); }
+  .detail td { padding: 14px 16px; }
+  .detail .code { background: #0b0d10; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px; overflow-x: auto; white-space: pre-wrap; margin: 6px 0; }
+  .detail .label { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-top: 10px; }
+  .fp { opacity: .5; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  .pill { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; }
+  .pill.reach { color: #ff8088; border-color: #5a2a2e; }
+  .pill.noreach { color: #7b8794; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SAST-LLM</h1>
+  <span class="sub">Анализ и приоритизация рисков безопасности и техдолга в Spring Boot на основе LLM</span>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="controls">
+      <input id="path" type="text" placeholder="Путь к проекту, напр. D:\my\spring-app"/>
+      <button id="btnAnalyze" onclick="analyzePath()">Анализировать путь</button>
+      <button class="secondary" id="btnSample" onclick="analyzeSample()">Анализировать пример</button>
+    </div>
+    <div class="runs-title">Прогоны</div>
+    <div id="runs"></div>
+  </aside>
+  <main class="main">
+    <div id="report"><div class="empty">Выберите прогон слева или запустите анализ.</div></div>
+  </main>
+</div>
+
+<script>
+const SEV = {
+  CRITICAL: { c: 'var(--crit)', w: 5 }, HIGH: { c: 'var(--high)', w: 4 },
+  MEDIUM: { c: 'var(--med)', w: 3 }, LOW: { c: 'var(--low)', w: 2 }, INFO: { c: 'var(--info)', w: 1 }
+};
+const ORDER = ['CRITICAL','HIGH','MEDIUM','LOW','INFO'];
+let activeRun = null;
+let pollTimer = null;
+
+function esc(s){ return (s==null?'':String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function j(url, opts){ const r = await fetch(url, opts); return { ok: r.ok, status: r.status, body: await r.json().catch(()=>({})) }; }
+
+async function loadRuns(){
+  const r = await j('/api/runs');
+  const el = document.getElementById('runs');
+  if(!r.body.length){ el.innerHTML = '<div class="empty" style="padding:16px">Пока нет прогонов.</div>'; return; }
+  el.innerHTML = r.body.map(run => `
+    <div class="run-item ${run.id===activeRun?'active':''}" onclick="openRun('${run.id}')">
+      <div class="path">${esc(run.projectPath)}</div>
+      <div class="meta">
+        <span class="status ${run.status}">${run.status}</span>
+        <span>${run.status==='DONE'? run.totalFindings+' находок' : ''}</span>
+      </div>
+    </div>`).join('');
+}
+
+async function openRun(id){
+  activeRun = id;
+  await loadRuns();
+  const st = await j('/api/runs/'+id+'/status');
+  const status = st.body.status;
+  if(status==='QUEUED' || status==='RUNNING'){
+    document.getElementById('report').innerHTML = `<div class="empty">Анализ выполняется… <span class="pill">${status}</span></div>`;
+    schedulePoll(id);
+    return;
+  }
+  const r = await j('/api/runs/'+id);
+  if(status==='FAILED'){
+    document.getElementById('report').innerHTML = `<div class="empty">Прогон завершился ошибкой.</div>`;
+    return;
+  }
+  renderReport(r.body);
+}
+
+function schedulePoll(id){
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(()=>{ if(activeRun===id) openRun(id); }, 1500);
+}
+
+function renderReport(rep){
+  const f = rep.findings || [];
+  const total = rep.totalFindings || 0;
+  const counts = {}; ORDER.forEach(s=>counts[s]=0);
+  (Object.entries(rep.bySeverity||{})).forEach(([k,v])=>counts[k]=v);
+  const bar = ORDER.map(s => counts[s]>0 ?
+    `<span style="flex:${counts[s]};background:${SEV[s].c}" title="${s}: ${counts[s]}"></span>` : '').join('');
+  const legend = ORDER.map(s => `<span><i style="background:${SEV[s].c}"></i>${s} ${counts[s]}</span>`).join('');
+  const cat = rep.byCategory || {};
+
+  const rows = f.map((x,i) => findingRow(x,i)).join('');
+
+  document.getElementById('report').innerHTML = `
+    <div class="cards">
+      <div class="card"><div class="k">LLM-провайдер</div><div class="v">${esc(rep.llmProvider)}</div></div>
+      <div class="card"><div class="k">Модель</div><div class="v" style="font-size:15px">${esc(rep.llmModel)}</div></div>
+      <div class="card"><div class="k">Файлов</div><div class="v">${rep.scannedFiles}</div></div>
+      <div class="card"><div class="k">Находок</div><div class="v">${total}</div></div>
+      <div class="card"><div class="k">Безопасность / Техдолг</div><div class="v" style="font-size:16px">${cat.SECURITY||0} / ${cat.TECH_DEBT||0}</div></div>
+    </div>
+    <div class="sevbar">${bar||'<span style="flex:1;background:var(--border)"></span>'}</div>
+    <div class="legend">${legend}</div>
+    <table>
+      <thead><tr><th>#</th><th>Серьёзность</th><th>Балл</th><th>Правило</th><th>Файл:строка</th><th>CWE</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" class="empty">Находок не обнаружено.</td></tr>'}</tbody>
+    </table>`;
+}
+
+function findingRow(x, i){
+  const sev = x.llmSeverity || x.baseSeverity;
+  const fp = x.falsePositive ? ' fp' : '';
+  const row = `
+    <tr class="frow${fp}" onclick="toggle(${i})">
+      <td>${x.rank}</td>
+      <td><span class="badge" style="background:${SEV[sev].c}">${sev}</span>${x.falsePositive?' <span class="pill">ложное</span>':''}</td>
+      <td class="score">${x.priorityScore}</td>
+      <td>${esc(x.ruleName)}${reachBadge(x)}</td>
+      <td class="mono">${esc(x.file)}:${x.line}</td>
+      <td class="mono">${esc(x.cwe||'—')}</td>
+    </tr>
+    <tr class="detail" id="d${i}" style="display:none"><td colspan="6">
+      <div class="label">Код</div>
+      <div class="code">${esc(x.snippet)}</div>
+      ${x.reachable!=null?`<div class="label">Анализ потоков данных (taint)</div><div>${x.reachable?'<span class="pill reach">достижимо из пользовательского ввода</span>':'<span class="pill noreach">пользовательский ввод не прослеживается</span>'}${x.dataFlow?' <span class="mono">'+esc(x.dataFlow)+'</span>':''}</div>`:''}
+      <div class="label">Эксплуатируемость / Уверенность</div>
+      <div>${x.exploitability==null?'—':x.exploitability} / ${x.confidence==null?'—':x.confidence}</div>
+      ${x.rationale?`<div class="label">Обоснование</div><div>${esc(x.rationale)}</div>`:''}
+      ${x.remediation?`<div class="label">Рекомендация</div><div>${esc(x.remediation)}</div>`:''}
+    </td></tr>`;
+  return row;
+}
+
+function reachBadge(x){
+  if(x.reachable===true) return ' <span class="pill reach">достижимо</span>';
+  if(x.reachable===false) return ' <span class="pill noreach">не достижимо</span>';
+  return '';
+}
+
+function toggle(i){
+  const d = document.getElementById('d'+i);
+  d.style.display = d.style.display==='none' ? '' : 'none';
+}
+
+async function submit(url, body){
+  setBusy(true);
+  const r = await j(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: body?JSON.stringify(body):undefined });
+  setBusy(false);
+  if(!r.ok){ alert(r.body.error || ('Ошибка '+r.status)); return; }
+  activeRun = r.body.runId;
+  await loadRuns();
+  openRun(r.body.runId);
+}
+
+function analyzePath(){
+  const p = document.getElementById('path').value.trim();
+  if(!p){ alert('Укажите путь к проекту.'); return; }
+  submit('/api/analyze', { path: p });
+}
+function analyzeSample(){ submit('/api/analyze/sample', null); }
+
+function setBusy(b){
+  document.getElementById('btnAnalyze').disabled = b;
+  document.getElementById('btnSample').disabled = b;
+}
+
+loadRuns();
+</script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+package kz.kaznitu.sast.cli;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import kz.kaznitu.sast.core.AnalysisService;
+import kz.kaznitu.sast.model.AnalysisReport;
+import kz.kaznitu.sast.model.Finding;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.SpringApplication;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+
+/**
+ * Режим «security gate» для CI/контейнера (профиль {@code cli}, веб-сервер выключен).
+ *
+ * Один раз сканирует указанный каталог, печатает отчёт и завершается с кодом:
+ * <ul>
+ *   <li>0 — находок с приоритетом ≥ порога нет (ворота пройдены);</li>
+ *   <li>1 — есть находки выше порога (сборку нужно завалить);</li>
+ *   <li>2 — ошибка аргументов/пути.</li>
+ * </ul>
+ *
+ * Запуск: {@code java -jar app.jar --spring.profiles.active=cli --path=/scan --sast.gate.max-score=70}
+ */
+@Component
+@Profile("cli")
+public class GateRunner implements ApplicationRunner {
+
+    private final AnalysisService analysisService;
+    private final ConfigurableApplicationContext ctx;
+    private final ObjectMapper mapper;
+    private final SarifWriter sarifWriter;
+
+    @Value("${sast.gate.max-score:70}")
+    private double maxScore;
+
+    @Value("${sast.gate.report:}")
+    private String reportFile;
+
+    @Value("${sast.gate.sarif:}")
+    private String sarifFile;
+
+    @Value("${sast.gate.uri-prefix:}")
+    private String uriPrefix;
+
+    public GateRunner(AnalysisService analysisService, ConfigurableApplicationContext ctx,
+                      ObjectMapper mapper, SarifWriter sarifWriter) {
+        this.analysisService = analysisService;
+        this.ctx = ctx;
+        this.mapper = mapper;
+        this.sarifWriter = sarifWriter;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) throws Exception {
+        String path = firstOption(args, "path");
+        if (path == null || path.isBlank()) {
+            path = System.getenv("SAST_GATE_PATH");
+        }
+        if (path == null || path.isBlank()) {
+            System.err.println("Не указан путь. Пример: --path=/scan");
+            exit(2);
+            return;
+        }
+        Path target = Paths.get(path);
+        if (!Files.isDirectory(target)) {
+            System.err.println("Путь не найден или не является каталогом: " + target.toAbsolutePath());
+            exit(2);
+            return;
+        }
+
+        AnalysisReport report = analysisService.analyze(target);
+        printReport(report);
+
+        if (reportFile != null && !reportFile.isBlank()) {
+            mapper.writerWithDefaultPrettyPrinter().writeValue(new File(reportFile), report);
+            System.out.println("JSON-отчёт: " + reportFile);
+        }
+        // SARIF пишем ДО вычисления кода выхода, чтобы файл был и при проваленных воротах.
+        if (sarifFile != null && !sarifFile.isBlank()) {
+            sarifWriter.write(report, uriPrefix, sarifFile);
+            System.out.println("SARIF-отчёт: " + sarifFile);
+        }
+
+        long violations = report.getFindings().stream()
+                .filter(f -> !f.isFalsePositive())
+                .filter(f -> f.getPriorityScore() >= maxScore)
+                .count();
+
+        System.out.println();
+        if (violations > 0) {
+            System.out.printf("SAST GATE: ПРОВАЛЕН — %d находок с приоритетом >= %.0f%n", violations, maxScore);
+            exit(1);
+        } else {
+            System.out.printf("SAST GATE: ПРОЙДЕН — находок с приоритетом >= %.0f нет%n", maxScore);
+            exit(0);
+        }
+    }
+
+    private void printReport(AnalysisReport report) {
+        System.out.println("====================================================================");
+        System.out.println(" SAST-LLM — security gate");
+        System.out.println("====================================================================");
+        System.out.printf(" Путь:       %s%n", report.getProjectPath());
+        System.out.printf(" Файлов:     %d%n", report.getScannedFiles());
+        System.out.printf(" LLM:        %s / %s%n", report.getLlmProvider(), report.getLlmModel());
+        System.out.printf(" Находок:    %d   по серьёзности: %s%n", report.getTotalFindings(), report.getBySeverity());
+        System.out.printf(" Порог gate: priorityScore >= %.0f%n", maxScore);
+        System.out.println("--------------------------------------------------------------------");
+        System.out.printf(" %-4s %-9s %-6s %-9s %-28s %s%n", "#", "SEV", "SCORE", "REACH", "RULE", "FILE:LINE");
+        List<Finding> findings = report.getFindings();
+        int limit = Math.min(findings.size(), 25);
+        for (int i = 0; i < limit; i++) {
+            Finding f = findings.get(i);
+            String reach = f.getReachable() == null ? "-" : (f.getReachable() ? "yes" : "no");
+            String rule = f.getRuleId() + " " + truncate(f.getRuleName(), 20);
+            System.out.printf(" %-4d %-9s %-6.1f %-9s %-28s %s:%d%n",
+                    f.getRank(), f.effectiveSeverity(), f.getPriorityScore(), reach,
+                    truncate(rule, 28), f.getFile(), f.getLine());
+        }
+        if (findings.size() > limit) {
+            System.out.printf(" … ещё %d находок%n", findings.size() - limit);
+        }
+        System.out.println("--------------------------------------------------------------------");
+    }
+
+    private static String firstOption(ApplicationArguments args, String name) {
+        List<String> values = args.getOptionValues(name);
+        return (values == null || values.isEmpty()) ? null : values.get(0);
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null) {
+            return "";
+        }
+        return s.length() > max ? s.substring(0, max - 1) + "…" : s;
+    }
+
+    private void exit(int code) {
+        System.exit(SpringApplication.exit(ctx, () -> code));
+    }
+}
