@@ -27,10 +27,23 @@ spring:
 
 sast:
   llm:
-    # provider: auto | anthropic | mock
-    # Если ANTHROPIC_API_KEY не задан, приложение автоматически использует mock-режим.
+    # Провайдер LLM:
+    #   auto (по ключу в окружении) | mock | anthropic
+    #   openai | openrouter | deepseek | groq | gemini | mistral
+    #   ollama | lmstudio | vllm | openai-compatible (любой OpenAI-совместимый API)
+    # Если ключ/endpoint не заданы, приложение автоматически использует mock-режим.
     provider: ${SAST_LLM_PROVIDER:auto}
-    model: ${SAST_LLM_MODEL:claude-opus-5-5}
+    # Модель. Пусто — берётся модель провайдера по умолчанию (для anthropic — claude-opus-5-5,
+    # для openai — gpt-4o-mini, для ollama — llama3.1 и т.д.).
+    model: ${SAST_LLM_MODEL:}
+    # Базовый URL OpenAI-совместимого API (переопределяет значение провайдера по умолчанию).
+    # Пример: http://localhost:11434/v1 (Ollama), https://my-gateway.local/v1
+    base-url: ${SAST_LLM_BASE_URL:}
+    # API-ключ (альтернатива переменным ANTHROPIC_API_KEY / OPENAI_API_KEY / ...).
+    api-key: ${SAST_LLM_API_KEY:}
+    # Таймаут запроса к LLM и лимит токенов ответа (OpenAI-совместимые провайдеры).
+    timeout-seconds: ${SAST_LLM_TIMEOUT_SECONDS:60}
+    max-tokens: ${SAST_LLM_MAX_TOKENS:4096}
     # максимум находок, отправляемых в LLM за один запрос (батч)
     max-findings-per-batch: 20
   scan:
@@ -38,6 +51,14 @@ sast:
     extensions: java,properties,yml,yaml,xml
     # максимальный размер одного файла (в байтах)
     max-file-bytes: 1048576
+  repo:
+    # Токен GitHub для приватных репозиториев и обхода лимитов API
+    # (также читаются переменные окружения GITHUB_TOKEN / GH_TOKEN).
+    github-token: ${GITHUB_TOKEN:${GH_TOKEN:}}
+    # Ограничения безопасности при загрузке и распаковке архива репозитория.
+    max-archive-bytes: 104857600
+    max-extract-bytes: 314572800
+    max-files: 20000
 
 logging:
   level:

@@ -62,6 +62,11 @@
   .pill { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; }
   .pill.reach { color: #ff8088; border-color: #5a2a2e; }
   .pill.noreach { color: #7b8794; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+  .filters input[type=text] { flex: 1 1 220px; width: auto; }
+  .filters select { padding: 9px 10px; background: var(--panel2); border: 1px solid var(--border);
+    border-radius: 7px; color: var(--text); font-size: 13px; }
+  .filters .count { align-self: center; font-size: 12px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -72,9 +77,10 @@
 <div class="layout">
   <aside class="sidebar">
     <div class="controls">
-      <input id="path" type="text" placeholder="Путь к проекту, напр. D:\my\spring-app"/>
-      <button id="btnAnalyze" onclick="analyzePath()">Анализировать путь</button>
+      <input id="path" type="text" placeholder="Путь к проекту или URL GitHub: https://github.com/user/repo"/>
+      <button id="btnAnalyze" onclick="analyzePath()">Анализировать путь / репозиторий</button>
       <button class="secondary" id="btnSample" onclick="analyzeSample()">Анализировать пример</button>
+      <button class="secondary" id="btnAdvanced" onclick="analyzeAdvanced()">Анализировать расширенный пример</button>
     </div>
     <div class="runs-title">Прогоны</div>
     <div id="runs"></div>
@@ -92,6 +98,7 @@ const SEV = {
 const ORDER = ['CRITICAL','HIGH','MEDIUM','LOW','INFO'];
 let activeRun = null;
 let pollTimer = null;
+let currentReport = null;
 
 function esc(s){ return (s==null?'':String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
@@ -135,6 +142,7 @@ function schedulePoll(id){
 }
 
 function renderReport(rep){
+  currentReport = rep;
   const f = rep.findings || [];
   const total = rep.totalFindings || 0;
   const counts = {}; ORDER.forEach(s=>counts[s]=0);
@@ -143,8 +151,6 @@ function renderReport(rep){
     `<span style="flex:${counts[s]};background:${SEV[s].c}" title="${s}: ${counts[s]}"></span>` : '').join('');
   const legend = ORDER.map(s => `<span><i style="background:${SEV[s].c}"></i>${s} ${counts[s]}</span>`).join('');
   const cat = rep.byCategory || {};
-
-  const rows = f.map((x,i) => findingRow(x,i)).join('');
 
   document.getElementById('report').innerHTML = `
     <div class="cards">
@@ -156,10 +162,59 @@ function renderReport(rep){
     </div>
     <div class="sevbar">${bar||'<span style="flex:1;background:var(--border)"></span>'}</div>
     <div class="legend">${legend}</div>
+    <div class="filters">
+      <input id="fSearch" type="text" placeholder="Поиск: правило, файл, CWE, код…" oninput="applyFilters()"/>
+      <select id="fSeverity" onchange="applyFilters()">
+        <option value="">Любая серьёзность</option>
+        ${ORDER.map(s=>`<option value="${s}">${s}</option>`).join('')}
+      </select>
+      <select id="fCategory" onchange="applyFilters()">
+        <option value="">Все категории</option>
+        <option value="SECURITY">Безопасность</option>
+        <option value="TECH_DEBT">Техдолг</option>
+      </select>
+      <select id="fReach" onchange="applyFilters()">
+        <option value="">Любая достижимость</option>
+        <option value="true">Достижимо</option>
+        <option value="false">Не достижимо</option>
+        <option value="none">Не отслеживается</option>
+      </select>
+      <span id="fCount" class="count"></span>
+    </div>
     <table>
       <thead><tr><th>#</th><th>Серьёзность</th><th>Балл</th><th>Правило</th><th>Файл:строка</th><th>CWE</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="6" class="empty">Находок не обнаружено.</td></tr>'}</tbody>
+      <tbody id="rows"></tbody>
     </table>`;
+  applyFilters();
+}
+
+function applyFilters(){
+  if(!currentReport) return;
+  const f = currentReport.findings || [];
+  const q = (document.getElementById('fSearch')?.value || '').trim().toLowerCase();
+  const sev = document.getElementById('fSeverity')?.value || '';
+  const cat = document.getElementById('fCategory')?.value || '';
+  const reach = document.getElementById('fReach')?.value || '';
+  const matches = (x) => {
+    const effSev = (x.llmSeverity || x.baseSeverity || '').toString().toUpperCase();
+    if(sev && effSev !== sev) return false;
+    if(cat && (x.category||'') !== cat) return false;
+    if(reach === 'true' && x.reachable !== true) return false;
+    if(reach === 'false' && x.reachable !== false) return false;
+    if(reach === 'none' && x.reachable != null) return false;
+    if(q){
+      const hay = [x.ruleId,x.ruleName,x.file,x.cwe,x.snippet,x.dataFlow,x.rationale,x.remediation]
+        .filter(v=>v!=null).join(' ').toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  };
+  const shown = [];
+  f.forEach((x,i)=>{ if(matches(x)) shown.push(findingRow(x,i)); });
+  const tbody = document.getElementById('rows');
+  if(tbody) tbody.innerHTML = shown.join('') || '<tr><td colspan="6" class="empty">Нет находок по фильтру.</td></tr>';
+  const cnt = document.getElementById('fCount');
+  if(cnt) cnt.textContent = shown.length === f.length ? `всего: ${f.length}` : `показано ${shown.length} из ${f.length}`;
 }
 
 function findingRow(x, i){
@@ -209,14 +264,17 @@ async function submit(url, body){
 
 function analyzePath(){
   const p = document.getElementById('path').value.trim();
-  if(!p){ alert('Укажите путь к проекту.'); return; }
-  submit('/api/analyze', { path: p });
+  if(!p){ alert('Укажите путь к проекту или URL GitHub-репозитория.'); return; }
+  const isRepo = /^(https?:\/\/|git@)/i.test(p) || /^github\.com\//i.test(p);
+  submit('/api/analyze', isRepo ? { url: p } : { path: p });
 }
 function analyzeSample(){ submit('/api/analyze/sample', null); }
+function analyzeAdvanced(){ submit('/api/analyze/sample?variant=advanced', null); }
 
 function setBusy(b){
   document.getElementById('btnAnalyze').disabled = b;
   document.getElementById('btnSample').disabled = b;
+  document.getElementById('btnAdvanced').disabled = b;
 }
 
 loadRuns();

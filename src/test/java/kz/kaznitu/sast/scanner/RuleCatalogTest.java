@@ -12,14 +12,27 @@ import static org.junit.jupiter.api.Assertions.*;
 class RuleCatalogTest {
 
     @Test
-    @DisplayName("В каталоге 16 правил: 11 безопасности + 5 техдолга")
+    @DisplayName("В каталоге 24 правила: 19 безопасности + 5 техдолга")
     void catalogComposition() {
         List<Rule> rules = RuleCatalog.rules();
-        assertEquals(16, rules.size());
+        assertEquals(24, rules.size());
         long security = rules.stream().filter(r -> r.category() == Category.SECURITY).count();
         long techDebt = rules.stream().filter(r -> r.category() == Category.TECH_DEBT).count();
-        assertEquals(11, security);
+        assertEquals(19, security);
         assertEquals(5, techDebt);
+    }
+
+    @Test
+    @DisplayName("Новые правила SAST-012…SAST-019 присутствуют с ожидаемыми CWE")
+    void advancedRulesPresent() {
+        assertEquals("CWE-918", RuleCatalog.byId("SAST-012").cwe());
+        assertEquals("CWE-601", RuleCatalog.byId("SAST-013").cwe());
+        assertEquals("CWE-917", RuleCatalog.byId("SAST-014").cwe());
+        assertEquals("CWE-611", RuleCatalog.byId("SAST-015").cwe());
+        assertEquals("CWE-942", RuleCatalog.byId("SAST-016").cwe());
+        assertEquals("CWE-90", RuleCatalog.byId("SAST-017").cwe());
+        assertEquals("CWE-79", RuleCatalog.byId("SAST-018").cwe());
+        assertEquals("CWE-532", RuleCatalog.byId("SAST-019").cwe());
     }
 
     @Test

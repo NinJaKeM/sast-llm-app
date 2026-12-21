@@ -11,8 +11,10 @@ import java.util.stream.Collectors;
 
 /**
  * Набор правил SAST, ориентированный на типичные дефекты проектов Spring Boot.
- * Это демо-набор — правила намеренно простые (построчные регулярные выражения),
- * а уточнение серьёзности и отсев ложных срабатываний делает LLM.
+ * Регулярные выражения используются построчным сканером конфигураций
+ * ({@link ConfigLineScanner}); Java-код разбирается в AST ({@link AstJavaScanner}),
+ * который берёт метаданные правила (id, название, CWE, серьёзность) из этого каталога.
+ * Уточнение серьёзности и отсев ложных срабатываний делает LLM-слой.
  */
 public final class RuleCatalog {
 
@@ -76,6 +78,46 @@ public final class RuleCatalog {
             new Rule("SAST-011", "Возможный обход пути (path traversal)",
                     Category.SECURITY, "CWE-22", Severity.MEDIUM,
                     Pattern.compile("new\\s+File\\s*\\(\\s*[^\")]*(request|param|input|name)[^)]*\\)"),
+                    JAVA),
+
+            new Rule("SAST-012", "Возможная SSRF (запрос на подконтрольный URL)",
+                    Category.SECURITY, "CWE-918", Severity.HIGH,
+                    Pattern.compile("new\\s+(URL|URI)\\s*\\(|openConnection\\s*\\(|openStream\\s*\\(|getForObject\\s*\\(|getForEntity\\s*\\(|postForObject\\s*\\(|postForEntity\\s*\\(|\\.exchange\\s*\\(|\\.uri\\s*\\("),
+                    JAVA),
+
+            new Rule("SAST-013", "Возможный открытый редирект (open redirect)",
+                    Category.SECURITY, "CWE-601", Severity.MEDIUM,
+                    Pattern.compile("sendRedirect\\s*\\(|return\\s+\"redirect:\"\\s*\\+|new\\s+RedirectView\\s*\\("),
+                    JAVA),
+
+            new Rule("SAST-014", "Возможная инъекция выражения SpEL/EL",
+                    Category.SECURITY, "CWE-917", Severity.HIGH,
+                    Pattern.compile("parseExpression\\s*\\(|SpelExpressionParser"),
+                    JAVA),
+
+            new Rule("SAST-015", "Небезопасная настройка XML-парсера (XXE)",
+                    Category.SECURITY, "CWE-611", Severity.HIGH,
+                    Pattern.compile("(DocumentBuilderFactory|SAXParserFactory|XMLInputFactory|TransformerFactory|SchemaFactory)\\s*\\.\\s*newInstance\\s*\\("),
+                    JAVA),
+
+            new Rule("SAST-016", "Небезопасная конфигурация CORS (разрешены все источники)",
+                    Category.SECURITY, "CWE-942", Severity.MEDIUM,
+                    Pattern.compile("allowedOrigins?\\s*\\(\\s*\"\\*\"|addAllowedOrigin(Pattern)?\\s*\\(\\s*\"\\*\"|@CrossOrigin"),
+                    JAVA),
+
+            new Rule("SAST-017", "Возможная LDAP-инъекция",
+                    Category.SECURITY, "CWE-90", Severity.HIGH,
+                    Pattern.compile("\\.(search|lookup)\\s*\\("),
+                    JAVA),
+
+            new Rule("SAST-018", "Возможная XSS через запись в HTTP-ответ",
+                    Category.SECURITY, "CWE-79", Severity.HIGH,
+                    Pattern.compile("getWriter\\s*\\(\\s*\\)\\s*\\.\\s*(write|print|println|append)\\s*\\(|getOutputStream\\s*\\(\\s*\\)\\s*\\.\\s*(write|print)\\s*\\("),
+                    JAVA),
+
+            new Rule("SAST-019", "Чувствительные данные (пароль/токен) в логах",
+                    Category.SECURITY, "CWE-532", Severity.MEDIUM,
+                    Pattern.compile("(?i)(log|logger)\\.(trace|debug|info|warn|error)\\s*\\(.*(password|passwd|secret|token|api[_-]?key|creditcard|cardnumber|ssn)"),
                     JAVA),
 
             // --- Технический долг ---

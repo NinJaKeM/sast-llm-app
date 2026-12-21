@@ -47,13 +47,21 @@ public class TaintEngine {
 
     /** Известные библиотечные санитайзеры (Spring HtmlUtils, OWASP Encoder, commons-text). */
     private static final Set<String> KNOWN_SANITIZERS = Set.of(
-            "htmlEscape", "escapeHtml", "escapeHtml4", "escapeSql", "escapeJava", "escapeEcmaScript",
-            "encodeForHTML", "encodeForSQL", "encodeForJavaScript", "forHtml", "forHtmlContent",
-            "forSql", "forJavaScript");
+            "htmlEscape", "escapeHtml", "escapeHtml4", "escapeXml", "escapeXml10", "escapeXml11",
+            "escapeSql", "escapeJava", "escapeEcmaScript", "escapeCsv", "escapeUrl",
+            "encodeForHTML", "encodeForHTMLAttribute", "encodeForSQL", "encodeForJavaScript",
+            "encodeForURL", "encodeForXML", "encodeForXMLAttribute", "encodeForLDAP", "encodeForDN",
+            "forHtml", "forHtmlContent", "forHtmlAttribute", "forSql", "forJavaScript", "forUriComponent");
 
     private static final Set<String> SERVLET_SOURCES = Set.of(
-            "getParameter", "getParameterValues", "getHeader", "getQueryString", "getCookies",
-            "getInputStream", "getReader", "getPathInfo", "getRequestURI");
+            "getParameter", "getParameterValues", "getHeader", "getHeaders", "getQueryString", "getCookies",
+            "getInputStream", "getReader", "getPathInfo", "getRequestURI", "getRequestURL",
+            "getOriginalFilename", "getSubmittedFileName", "getParts", "getPart");
+
+    /** Типы параметров-обработчиков, значения которых приходят от пользователя (загрузка файлов и т.п.). */
+    private static final Set<String> WEB_PARAM_TYPES = Set.of(
+            "MultipartFile", "Part", "HttpServletRequest", "ServletRequest",
+            "org.springframework.web.multipart.MultipartFile");
 
     private static final Set<String> WEB_BINDING = Set.of(
             "RequestParam", "PathVariable", "RequestBody", "RequestHeader",
@@ -308,9 +316,14 @@ public class TaintEngine {
                 return "параметр " + p.getNameAsString() + " (@" + ann.getNameAsString() + ")";
             }
         }
-        // Необёрнутый простой параметр — источник только у самого метода-обработчика,
-        // не у приватных хелперов (их параметры «пачкаются» лишь межпроцедурно).
-        if (handler && SIMPLE_TYPES.contains(p.getType().asString())) {
+        // Необёрнутый простой параметр (или MultipartFile/HttpServletRequest) — источник
+        // только у самого метода-обработчика, не у приватных хелперов
+        // (их параметры «пачкаются» лишь межпроцедурно).
+        String type = p.getType().asString();
+        if (handler && (SIMPLE_TYPES.contains(type) || WEB_PARAM_TYPES.contains(type))) {
+            if (WEB_PARAM_TYPES.contains(type)) {
+                return "параметр " + p.getNameAsString() + " (" + type + " в контроллере)";
+            }
             return "параметр " + p.getNameAsString() + " (ввод контроллера)";
         }
         return null;

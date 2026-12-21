@@ -5,6 +5,7 @@ import kz.kaznitu.sast.api.dto.RunSummary;
 import kz.kaznitu.sast.core.AnalysisJobRunner;
 import kz.kaznitu.sast.core.RunService;
 import kz.kaznitu.sast.persistence.RunStatus;
+import kz.kaznitu.sast.repo.GitHubRepoFetcher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -20,8 +21,10 @@ import java.util.Map;
  *
  * <ul>
  *   <li>GET  /api/health             — проверка живости;</li>
- *   <li>POST /api/analyze            — поставить в очередь анализ каталога {@code {"path": "..."}};</li>
- *   <li>POST /api/analyze/sample     — анализ встроенного уязвимого примера;</li>
+ *   <li>POST /api/analyze            — поставить в очередь анализ каталога {@code {"path": "..."}}
+ *       или GitHub-репозитория {@code {"url": "https://github.com/owner/repo"}};</li>
+ *   <li>POST /api/analyze/sample     — анализ встроенного уязвимого примера
+ *       ({@code ?variant=advanced} — расширенный пример);</li>
  *   <li>GET  /api/runs               — список прогонов;</li>
  *   <li>GET  /api/runs/{id}          — полный отчёт прогона;</li>
  *   <li>GET  /api/runs/{id}/status   — статус прогона (для опроса).</li>
@@ -33,10 +36,13 @@ public class AnalysisController {
 
     private final RunService runService;
     private final AnalysisJobRunner jobRunner;
+    private final GitHubRepoFetcher repoFetcher;
 
-    public AnalysisController(RunService runService, AnalysisJobRunner jobRunner) {
+    public AnalysisController(RunService runService, AnalysisJobRunner jobRunner,
+                              GitHubRepoFetcher repoFetcher) {
         this.runService = runService;
         this.jobRunner = jobRunner;
+        this.repoFetcher = repoFetcher;
     }
 
     @GetMapping("/health")
@@ -46,10 +52,30 @@ public class AnalysisController {
 
     @PostMapping("/analyze")
     public ResponseEntity<?> analyze(@RequestBody AnalyzeRequest request) {
-        if (request == null || request.getPath() == null || request.getPath().isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Не указан путь 'path'."));
+        if (request == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Пустое тело запроса."));
         }
-        Path path = Paths.get(request.getPath());
+        String rawPath = request.getPath() == null ? "" : request.getPath().trim();
+        String rawUrl = request.getUrl() == null ? "" : request.getUrl().trim();
+
+        // URL можно передать в поле url или прямо в path.
+        String repoUrl = !rawUrl.isEmpty() ? rawUrl
+                : (GitHubRepoFetcher.looksLikeRepoUrl(rawPath) ? rawPath : null);
+        if (repoUrl != null) {
+            GitHubRepoFetcher.RepoRef ref;
+            try {
+                ref = repoFetcher.parse(repoUrl);
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+            }
+            return enqueueRepository(ref.canonicalUrl());
+        }
+
+        if (rawPath.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Укажите 'path' (каталог на диске) или 'url' (ссылка на GitHub-репозиторий)."));
+        }
+        Path path = Paths.get(rawPath);
         if (!Files.exists(path)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Путь не найден: " + path));
         }
@@ -60,8 +86,9 @@ public class AnalysisController {
     }
 
     @PostMapping("/analyze/sample")
-    public ResponseEntity<?> analyzeSample() {
-        Path sample = Paths.get("samples", "vulnerable-springboot");
+    public ResponseEntity<?> analyzeSample(@RequestParam(required = false, defaultValue = "basic") String variant) {
+        String dir = "advanced".equalsIgnoreCase(variant) ? "vulnerable-advanced" : "vulnerable-springboot";
+        Path sample = Paths.get("samples", dir);
         if (!Files.exists(sample)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
                     "error", "Встроенный пример не найден: " + sample.toAbsolutePath()
@@ -73,6 +100,16 @@ public class AnalysisController {
     private ResponseEntity<?> enqueue(Path path) {
         String runId = runService.createRun(path.toString());
         jobRunner.run(runId, path);
+        return accepted(runId);
+    }
+
+    private ResponseEntity<?> enqueueRepository(String repoUrl) {
+        String runId = runService.createRun(repoUrl);
+        jobRunner.runRepository(runId, repoUrl);
+        return accepted(runId);
+    }
+
+    private ResponseEntity<?> accepted(String runId) {
         return ResponseEntity.accepted().body(Map.of(
                 "runId", runId,
                 "status", RunStatus.QUEUED.name(),

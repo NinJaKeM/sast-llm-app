@@ -27,8 +27,7 @@ USER sast
 VOLUME ["/app/data"]
 EXPOSE 8080
 
-ENV SAST_LLM_PROVIDER=auto \
-    SAST_LLM_MODEL=claude-opus-5-5
+ENV SAST_LLM_PROVIDER=auto
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=5 \
   CMD ["sh","-c","wget -qO- http://localhost:8080/api/health || exit 1"]

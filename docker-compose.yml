@@ -6,10 +6,22 @@ services:
     ports:
       - "8080:8080"
     environment:
-      # auto | anthropic | mock. Без ключа ниже работает mock-режим.
+      # auto | mock | anthropic | openai | openrouter | deepseek | groq | gemini | mistral
+      # | ollama | lmstudio | vllm | openai-compatible. Без ключа работает mock-режим.
       - SAST_LLM_PROVIDER=${SAST_LLM_PROVIDER:-auto}
-      - SAST_LLM_MODEL=${SAST_LLM_MODEL:-claude-opus-5-5}
+      # Пусто — модель провайдера по умолчанию.
+      - SAST_LLM_MODEL=${SAST_LLM_MODEL:-}
+      - SAST_LLM_BASE_URL=${SAST_LLM_BASE_URL:-}
+      - SAST_LLM_API_KEY=${SAST_LLM_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
+      # Токен GitHub для анализа приватных репозиториев по URL (необязательно)
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
     volumes:
       - sast-data:/app/data
       # Чтобы анализировать свой проект — раскомментируйте и укажите путь,
@@ -26,7 +38,18 @@ services:
     profiles: ["gate"]
     environment:
       - SAST_LLM_PROVIDER=${SAST_LLM_PROVIDER:-mock}
+      - SAST_LLM_MODEL=${SAST_LLM_MODEL:-}
+      - SAST_LLM_BASE_URL=${SAST_LLM_BASE_URL:-}
+      - SAST_LLM_API_KEY=${SAST_LLM_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
+      # Токен GitHub для анализа приватных репозиториев по URL (необязательно)
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
     volumes:
       - ./:/scan:ro
     command: ["--spring.profiles.active=cli", "--path=/scan/src", "--sast.gate.max-score=70"]
