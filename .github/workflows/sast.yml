@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   security-events: write   # нужно для загрузки SARIF в Code Scanning
+  pull-requests: write     # нужно для комментария с находками в PR
 
 jobs:
   sast-gate:
@@ -38,7 +39,36 @@ jobs:
           --path=/scan/src
           --sast.gate.uri-prefix=src/
           --sast.gate.sarif=/out/results.sarif
+          --sast.gate.report=/out/report.json
           --sast.gate.max-score=70
+
+      # Комментарий в Pull Request с находками выше порога (fallback для приватных
+      # репозиториев без Code Scanning). Шаг выполняется даже если gate упал (always()).
+      - name: Комментарий в PR с находками
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f sarif-out/report.json ]; then
+            echo "report.json не сформирован — комментарий пропущен"
+            exit 0
+          fi
+          {
+            echo "## SAST-LLM — результаты анализа"
+            echo ""
+            jq -r '"Найдено находок: **\(.totalFindings)** (файлов: \(.scannedFiles), LLM: \(.llmProvider) / \(.llmModel))"' sarif-out/report.json
+            echo ""
+            echo "Находки с приоритетом ≥ 70:"
+            echo ""
+            echo "| # | Балл | Правило | Файл | CWE | Достижимо |"
+            echo "|---|---|---|---|---|---|"
+            jq -r '.findings[] | select(.priorityScore >= 70 and (.falsePositive | not)) | "| \(.rank) | \(.priorityScore) | \(.ruleId) \(.ruleName) | `\(.file):\(.line)` | \(.cwe // "—") | \(if .reachable == true then "да" elif .reachable == false then "нет" else "—" end) |"' sarif-out/report.json | head -n 30
+            if [ "$(jq '[.findings[] | select(.priorityScore >= 70 and (.falsePositive | not))] | length' sarif-out/report.json)" = "0" ]; then
+              echo "Находок выше порога нет — ворота пройдены."
+            fi
+          } > pr-comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file pr-comment.md
 
       # Выгрузка в Code Scanning только на ПУБЛИЧНОМ репозитории: на приватном это
       # требует GitHub Advanced Security, иначе шаг даёт ошибку «Resource not accessible

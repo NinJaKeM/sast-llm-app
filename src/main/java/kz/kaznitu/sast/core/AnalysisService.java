@@ -49,6 +49,11 @@ public class AnalysisService {
         ProjectScanner.ScanResult scan = scanner.scan(projectPath);
         List<Finding> findings = scan.findings;
 
+        // Контекст вокруг строки находки для промпта LLM (необязательное обогащение).
+        for (Finding f : findings) {
+            f.setCodeContext(CodeContextReader.readContext(projectPath, f.getFile(), f.getLine(), 4, 1200));
+        }
+
         // Оценка LLM батчами, чтобы не превышать контекст и экономить токены.
         for (int i = 0; i < findings.size(); i += maxFindingsPerBatch) {
             List<Finding> batch = findings.subList(i, Math.min(i + maxFindingsPerBatch, findings.size()));

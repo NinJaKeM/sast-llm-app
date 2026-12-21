@@ -8,6 +8,14 @@ spring:
     multipart:
       max-file-size: 50MB
       max-request-size: 50MB
+  # Пул асинхронных задач анализа: не более 4 параллельных прогонов и очередь 50.
+  task:
+    execution:
+      thread-name-prefix: sast-async-
+      pool:
+        core-size: 2
+        max-size: 4
+        queue-capacity: 50
   datasource:
     url: jdbc:h2:file:./data/sastdb;AUTO_SERVER=TRUE
     driver-class-name: org.h2.Driver
@@ -22,10 +30,14 @@ spring:
         format_sql: false
   h2:
     console:
-      enabled: true
+      # Консоль БД по умолчанию выключена; для локальной отладки: SAST_H2_CONSOLE=true
+      enabled: ${SAST_H2_CONSOLE:false}
       path: /h2-console
 
 sast:
+  # Необязательный API-ключ: если задан SAST_API_KEY, все /api/** (кроме /api/health)
+  # требуют заголовок X-API-Key. Пусто — API открыт (локальное демо).
+  api-key: ${SAST_API_KEY:}
   llm:
     # Провайдер LLM:
     #   auto (по ключу в окружении) | mock | anthropic
@@ -51,6 +63,9 @@ sast:
     extensions: java,properties,yml,yaml,xml
     # максимальный размер одного файла (в байтах)
     max-file-bytes: 1048576
+    # Разрешить анализ локальных путей через API. Для публичного развёртывания
+    # рекомендуется false (тогда доступен только анализ GitHub-URL и встроенных примеров).
+    allow-local-paths: ${SAST_ALLOW_LOCAL_PATHS:true}
   repo:
     # Токен GitHub для приватных репозиториев и обхода лимитов API
     # (также читаются переменные окружения GITHUB_TOKEN / GH_TOKEN).

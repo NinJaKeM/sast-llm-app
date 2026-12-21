@@ -29,6 +29,9 @@ public final class LlmSupport {
             (true — в сток дотекает пользовательский ввод, false — только константы) и dataFlow
             (источник → сток). Используй его: reachable=false обычно означает ложное срабатывание
             или низкий риск; reachable=true повышает эксплуатируемость и уверенность.
+            Поле context (если есть) содержит несколько соседних строк кода/конфигурации вокруг находки
+            с номерами строк; строка самой находки помечена знаком «>». Используй контекст, чтобы
+            отличить реальную уязвимость от безопасного совпадения.
 
             Для КАЖДОЙ находки оцени:
             - severity: один из CRITICAL, HIGH, MEDIUM, LOW, INFO (с учётом контекста Spring Boot);
@@ -61,8 +64,11 @@ public final class LlmSupport {
                     .append("\"file\":\"").append(escape(f.getFile())).append("\",")
                     .append("\"line\":").append(f.getLine()).append(",")
                     .append("\"reachable\":").append(f.getReachable() == null ? "null" : f.getReachable()).append(",")
-                    .append("\"dataFlow\":\"").append(escape(f.getDataFlow())).append("\",")
-                    .append("\"code\":\"").append(escape(f.getSnippet())).append("\"}")
+                    .append("\"dataFlow\":\"").append(escape(f.getDataFlow())).append("\",");
+            if (f.getCodeContext() != null && !f.getCodeContext().isBlank()) {
+                sb.append("\"context\":\"").append(escape(f.getCodeContext())).append("\",");
+            }
+            sb.append("\"code\":\"").append(escape(f.getSnippet())).append("\"}")
                     .append(i < findings.size() - 1 ? ",\n" : "\n");
         }
         sb.append("]\n```\n");

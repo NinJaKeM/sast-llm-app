@@ -36,11 +36,19 @@ class LlmSupportTest {
     @Test
     @DisplayName("parseAssessments разбирает оценки, подставляет дефолты 50 и терпим к типам")
     void parseAssessments() {
-        List<Finding> findings = List.of(new Finding("f1", "SAST-001", "SQLi", Category.SECURITY,
-                "CWE-89", Severity.HIGH, "A.java", 10, "code"));
+        Finding f1 = new Finding("f1", "SAST-001", "SQLi", Category.SECURITY,
+                "CWE-89", Severity.HIGH, "A.java", 10, "code");
+        List<Finding> findings = List.of(f1);
         String prompt = LlmSupport.buildUserPrompt(findings);
         assertTrue(prompt.contains("\"id\":\"f1\""));
         assertTrue(prompt.contains("\"reachable\":null"));
+        assertFalse(prompt.contains("\"context\":"), "без контекста поле context не добавляется");
+
+        f1.setCodeContext("> 10: code\n  11: next");
+        String withContext = LlmSupport.buildUserPrompt(List.of(f1));
+        assertTrue(withContext.contains("\"context\":\"> 10: code\\n  11: next\""),
+                "Контекст кода должен попадать в промпт с экранированием");
+        assertTrue(withContext.contains("\"code\":\"code\""));
 
         String reply = """
                 ```json

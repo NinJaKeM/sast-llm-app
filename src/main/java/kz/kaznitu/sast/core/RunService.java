@@ -53,6 +53,7 @@ public class RunService {
     @Transactional
     public void complete(String runId, AnalysisReport report) {
         ScanRun run = repository.findById(runId).orElseThrow();
+        markBaselineDiff(run, report);
         run.setStatus(RunStatus.DONE);
         run.setFinishedAt(Instant.now());
         run.setScannedFiles(report.getScannedFiles());
@@ -64,6 +65,39 @@ public class RunService {
             run.addFinding(toEntity(f));
         }
         repository.save(run);
+    }
+
+    /**
+     * Baseline/diff: помечает находки как новые или уже встречавшиеся в предыдущем
+     * успешном прогоне того же проекта. Если предыдущего прогона нет — флаг остаётся null.
+     */
+    private void markBaselineDiff(ScanRun current, AnalysisReport report) {
+        Optional<ScanRun> previous = repository.findFirstByProjectPathAndStatusAndIdNotOrderByStartedAtDesc(
+                current.getProjectPath(), RunStatus.DONE, current.getId());
+        if (previous.isEmpty()) {
+            for (Finding f : report.getFindings()) {
+                f.setNewFinding(null);
+            }
+            return;
+        }
+        java.util.Set<String> known = previous.get().getFindings().stream()
+                .map(RunService::fingerprintEntity)
+                .collect(Collectors.toSet());
+        for (Finding f : report.getFindings()) {
+            f.setNewFinding(!known.contains(fingerprint(f)));
+        }
+    }
+
+    private static String fingerprint(Finding f) {
+        return f.getRuleId() + "|" + f.getFile() + "|" + normalize(f.getSnippet());
+    }
+
+    private static String fingerprintEntity(FindingEntity e) {
+        return e.getRuleId() + "|" + e.getFile() + "|" + normalize(e.getSnippet());
+    }
+
+    private static String normalize(String s) {
+        return s == null ? "" : s.trim().replaceAll("\\s+", " ");
     }
 
     @Transactional
@@ -118,6 +152,7 @@ public class RunService {
         e.setRemediation(trim(f.getRemediation(), 3900));
         e.setPriorityScore(f.getPriorityScore());
         e.setRank(f.getRank());
+        e.setNewFinding(f.getNewFinding());
         return e;
     }
 
@@ -150,6 +185,7 @@ public class RunService {
         f.setRemediation(e.getRemediation());
         f.setPriorityScore(e.getPriorityScore());
         f.setRank(e.getRank());
+        f.setNewFinding(e.getNewFinding());
         return f;
     }
 

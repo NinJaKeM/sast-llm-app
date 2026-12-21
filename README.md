@@ -202,7 +202,8 @@ docker run --rm -v C:\путь\к\проекту:/scan:ro -e SAST_LLM_PROVIDER=m
 push/PR собирает образ и запускает gate в контейнере; находки выше порога валят сборку.
 Генерируется **SARIF** и загружается через `github/codeql-action/upload-sarif` — после этого
 находки видны на вкладке **Security → Code scanning** и подсвечиваются прямо в diff
-пул-реквеста (нужны права `security-events: write`, уже прописаны в workflow).
+пул-реквеста. Дополнительно для PR публикуется **комментарий с таблицей находок ≥ порога**
+(через `gh pr comment`, если `report.json` сформирован; работает и без Code Scanning).
 По умолчанию используется mock-режим (детерминированно, без секретов); для Claude —
 `SAST_LLM_PROVIDER=anthropic` и секрет `ANTHROPIC_API_KEY` (аналогично для других провайдеров).
 
@@ -230,8 +231,27 @@ curl http://localhost:8080/api/rules
 curl http://localhost:8080/api/llm/providers
 ```
 
-Консоль БД (для просмотра таблиц `scan_run`, `finding`):
-<http://localhost:8080/h2-console>, JDBC URL `jdbc:h2:file:./data/sastdb`, пользователь `sa`.
+Консоль БД (для просмотра таблиц `scan_run`, `finding`) по умолчанию **выключена**;
+включить для локальной отладки: `SAST_H2_CONSOLE=true`, затем <http://localhost:8080/h2-console>,
+JDBC URL `jdbc:h2:file:./data/sastdb`, пользователь `sa`.
+
+## Безопасность и эксплуатация
+
+- **API-ключ (опционально):** задайте `SAST_API_KEY` — все `/api/**`, кроме `/api/health`,
+  потребуют заголовок `X-API-Key` (в веб-панели есть поле «API-ключ»; ключ хранится в
+  `localStorage` браузера). Пусто — API открыт (локальное демо).
+- **Локальные пути:** `SAST_ALLOW_LOCAL_PATHS=false` запрещает `{"path":"..."}` через API
+  (остаются GitHub-URL и встроенные примеры) — рекомендуется для публичного развёртывания.
+- **H2-консоль** выключена по умолчанию (`SAST_H2_CONSOLE=true` для отладки).
+- **Пул асинхронных задач:** `core-size=2`, `max-size=4`, `queue-capacity=50`
+  (`spring.task.execution.pool.*`), чтобы параллельные прогоны не перегружали сервер.
+- **Пример окружения:** [.env.example](.env.example) — скопируйте в `.env` и заполните нужное
+  (`docker compose` читает `.env` автоматически).
+- **Baseline/diff:** при повторном анализе того же проекта (тот же путь или URL) находки
+  сравниваются с предыдущим успешным прогоном: поле `newFinding` (`true`/`false`/`null`)
+  и бейдж «новое» в веб-панели (фильтр «только новые»). Сравнение — по `ruleId + file + snippet`.
+- **Контекст для LLM:** перед оценкой для каждой находки читаются соседние строки файла
+  (±4 строки, до 1200 символов) и передаются в промпт полем `context` (строка находки помечена `>`).
 
 ## Архитектура
 
@@ -245,8 +265,9 @@ curl http://localhost:8080/api/llm/providers
 | Приоритизация | `prioritization/PrioritizationService` | балл = 0.45·серьёзность + 0.35·эксплуатируемость + 0.20·уверенность; ложные срабатывания ×0.1 |
 | Задачи | `core/AnalysisJobRunner` (`@Async`), `core/AnalysisService` | асинхронный прогон: скан → LLM батчами → приоритизация (локальный каталог или GitHub-репозиторий) |
 | Репозитории | `repo/GitHubRepoFetcher` | разбор GitHub-ссылки, загрузка zip-архива (API/токен), безопасная распаковка во временный каталог |
-| Хранение | `persistence/ScanRun`, `persistence/FindingEntity`, `core/RunService` | отчёты в H2 через JPA |
-| API / UI | `api/AnalysisController`, `api/MetaController`, `static/index.html` | REST + веб-панель с фильтрами |
+| Хранение | `persistence/ScanRun`, `persistence/FindingEntity`, `core/RunService` | отчёты в H2 через JPA, baseline/diff с предыдущим прогоном |
+| Контекст | `core/CodeContextReader` | соседние строки файла вокруг находки для промпта LLM |
+| API / UI | `api/AnalysisController`, `api/MetaController`, `api/ApiKeyFilter`, `static/index.html` | REST + опциональный API-ключ + веб-панель с фильтрами |
 
 ## Каталог правил (24)
 
@@ -310,7 +331,7 @@ SpEL, LDAP, XSS) `TaintEngine` отслеживает, доходит ли до 
 
 ## Тесты
 
-`./mvnw test` — **57 автоматизированных тестов** в 11 классах JUnit 5, все проходят:
+`./mvnw test` — **78 автоматизированных тестов** в 15 классах JUnit 5, все проходят:
 
 - `PrioritizationServiceTest` (6) — формула балла, taint, ложные срабатывания, ранги;
 - `MockLlmAnalyzerTest` (5) — эвристические оценки mock-режима;
@@ -323,6 +344,11 @@ SpEL, LDAP, XSS) `TaintEngine` отслеживает, доходит ли до 
 - `MetaControllerTest` (2) — `/api/rules` и `/api/llm/providers`;
 - `GitHubRepoFetcherTest` (9) — разбор GitHub-ссылок (ветка/подкаталог/`git@`), zip-slip,
   лимиты распаковки, загрузка через локальный HTTP-сервер (web/API-режимы, редиректы, 404);
+- `AnalysisControllerTest` (11) — `POST /api/analyze` (path/url/ветка/ошибки/403 при запрете
+  локальных путей), встроенные примеры, health, список прогонов;
+- `ApiKeyFilterTest` (4) — опциональный `X-API-Key`, публичные пути `/api/health` и UI;
+- `CodeContextReaderTest` (4) — окно строк вокруг находки, границы файла, лимит, защита от `../`;
+- `BaselineDiffTest` (2) — первый прогон без baseline, новые/старые находки при повторе;
 - `SastLlmApplicationTests` (2) — подъём Spring-контекста в mock-режиме.
 
 ## Границы
@@ -334,4 +360,5 @@ SpEL, LDAP, XSS) `TaintEngine` отслеживает, доходит ли до 
   ложные срабатывания на нестандартных обёртках; для продакшена нужен полноценный data-flow.
 - Приложение сканирует локальные пути и GitHub-репозитории — предназначено для локального
   запуска (или контейнера). Поддерживается только `github.com` (не GitLab/Bitbucket).
-- БД H2 файловая (`./data/`), для демо достаточно; в продакшене — PostgreSQL и очередь задач.
+  Для публичного развёртывания включите `SAST_API_KEY` и `SAST_ALLOW_LOCAL_PATHS=false`.
+- БД H2 файловая (`./data/`), для демо достаточно; в продакшене — PostgreSQL и внешняя очередь.

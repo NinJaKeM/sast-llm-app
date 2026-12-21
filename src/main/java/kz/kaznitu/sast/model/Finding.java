@@ -33,6 +33,10 @@ public class Finding {
     private double priorityScore;      // 0..100
     private int rank;                  // 1 = самый приоритетный
 
+    // --- контекстные поля (не являются частью правила сканера) ---
+    private String codeContext;        // окружающие строки кода для промпта LLM (в БД не хранится)
+    private Boolean newFinding;        // true/false относительно предыдущего прогона того же проекта; null — не сравнивалось
+
     public Finding() {
     }
 
@@ -112,4 +116,10 @@ public class Finding {
 
     public int getRank() { return rank; }
     public void setRank(int rank) { this.rank = rank; }
+
+    public String getCodeContext() { return codeContext; }
+    public void setCodeContext(String codeContext) { this.codeContext = codeContext; }
+
+    public Boolean getNewFinding() { return newFinding; }
+    public void setNewFinding(Boolean newFinding) { this.newFinding = newFinding; }
 }

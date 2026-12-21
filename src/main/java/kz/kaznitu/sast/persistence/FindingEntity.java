@@ -61,6 +61,9 @@ public class FindingEntity {
     @Column(name = "finding_rank")
     private int rank;
 
+    /** Новая ли находка относительно предыдущего прогона (null — сравнивать было не с чем). */
+    private Boolean newFinding;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -120,4 +123,7 @@ public class FindingEntity {
 
     public int getRank() { return rank; }
     public void setRank(int rank) { this.rank = rank; }
+
+    public Boolean getNewFinding() { return newFinding; }
+    public void setNewFinding(Boolean newFinding) { this.newFinding = newFinding; }
 }

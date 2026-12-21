@@ -6,6 +6,7 @@ import kz.kaznitu.sast.core.AnalysisJobRunner;
 import kz.kaznitu.sast.core.RunService;
 import kz.kaznitu.sast.persistence.RunStatus;
 import kz.kaznitu.sast.repo.GitHubRepoFetcher;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -37,12 +38,15 @@ public class AnalysisController {
     private final RunService runService;
     private final AnalysisJobRunner jobRunner;
     private final GitHubRepoFetcher repoFetcher;
+    private final boolean allowLocalPaths;
 
     public AnalysisController(RunService runService, AnalysisJobRunner jobRunner,
-                              GitHubRepoFetcher repoFetcher) {
+                              GitHubRepoFetcher repoFetcher,
+                              @Value("${sast.scan.allow-local-paths:true}") boolean allowLocalPaths) {
         this.runService = runService;
         this.jobRunner = jobRunner;
         this.repoFetcher = repoFetcher;
+        this.allowLocalPaths = allowLocalPaths;
     }
 
     @GetMapping("/health")
@@ -74,6 +78,11 @@ public class AnalysisController {
         if (rawPath.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of(
                     "error", "Укажите 'path' (каталог на диске) или 'url' (ссылка на GitHub-репозиторий)."));
+        }
+        if (!allowLocalPaths) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "error", "Анализ локальных путей отключён (SAST_ALLOW_LOCAL_PATHS=false); "
+                            + "используйте 'url' с GitHub-репозиторием."));
         }
         Path path = Paths.get(rawPath);
         if (!Files.exists(path)) {

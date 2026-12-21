@@ -62,6 +62,7 @@
   .pill { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; }
   .pill.reach { color: #ff8088; border-color: #5a2a2e; }
   .pill.noreach { color: #7b8794; }
+  .pill.new { color: #5fe0a0; border-color: #1d3b2a; }
   .filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
   .filters input[type=text] { flex: 1 1 220px; width: auto; }
   .filters select { padding: 9px 10px; background: var(--panel2); border: 1px solid var(--border);
@@ -81,6 +82,7 @@
       <button id="btnAnalyze" onclick="analyzePath()">Анализировать путь / репозиторий</button>
       <button class="secondary" id="btnSample" onclick="analyzeSample()">Анализировать пример</button>
       <button class="secondary" id="btnAdvanced" onclick="analyzeAdvanced()">Анализировать расширенный пример</button>
+      <input id="apiKey" type="password" placeholder="API-ключ (если включён SAST_API_KEY)" autocomplete="off"/>
     </div>
     <div class="runs-title">Прогоны</div>
     <div id="runs"></div>
@@ -102,7 +104,23 @@ let currentReport = null;
 
 function esc(s){ return (s==null?'':String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
-async function j(url, opts){ const r = await fetch(url, opts); return { ok: r.ok, status: r.status, body: await r.json().catch(()=>({})) }; }
+const apiKeyEl = document.getElementById('apiKey');
+apiKeyEl.value = localStorage.getItem('sastApiKey') || '';
+apiKeyEl.addEventListener('input', () => localStorage.setItem('sastApiKey', apiKeyEl.value.trim()));
+
+function apiHeaders(extra){
+  const h = Object.assign({}, extra || {});
+  const k = (localStorage.getItem('sastApiKey') || '').trim();
+  if(k) h['X-API-Key'] = k;
+  return h;
+}
+
+async function j(url, opts){
+  const o = Object.assign({}, opts || {});
+  o.headers = apiHeaders(o.headers);
+  const r = await fetch(url, o);
+  return { ok: r.ok, status: r.status, body: await r.json().catch(()=>({})) };
+}
 
 async function loadRuns(){
   const r = await j('/api/runs');
@@ -179,6 +197,9 @@ function renderReport(rep){
         <option value="false">Не достижимо</option>
         <option value="none">Не отслеживается</option>
       </select>
+      <label class="pill" style="display:flex;align-items:center;gap:5px;cursor:pointer">
+        <input type="checkbox" id="fNew" onchange="applyFilters()"/> только новые
+      </label>
       <span id="fCount" class="count"></span>
     </div>
     <table>
@@ -195,10 +216,12 @@ function applyFilters(){
   const sev = document.getElementById('fSeverity')?.value || '';
   const cat = document.getElementById('fCategory')?.value || '';
   const reach = document.getElementById('fReach')?.value || '';
+  const onlyNew = document.getElementById('fNew')?.checked || false;
   const matches = (x) => {
     const effSev = (x.llmSeverity || x.baseSeverity || '').toString().toUpperCase();
     if(sev && effSev !== sev) return false;
     if(cat && (x.category||'') !== cat) return false;
+    if(onlyNew && x.newFinding !== true) return false;
     if(reach === 'true' && x.reachable !== true) return false;
     if(reach === 'false' && x.reachable !== false) return false;
     if(reach === 'none' && x.reachable != null) return false;
@@ -225,7 +248,7 @@ function findingRow(x, i){
       <td>${x.rank}</td>
       <td><span class="badge" style="background:${SEV[sev].c}">${sev}</span>${x.falsePositive?' <span class="pill">ложное</span>':''}</td>
       <td class="score">${x.priorityScore}</td>
-      <td>${esc(x.ruleName)}${reachBadge(x)}</td>
+      <td>${esc(x.ruleName)}${x.newFinding===true?' <span class="pill new">новое</span>':''}${reachBadge(x)}</td>
       <td class="mono">${esc(x.file)}:${x.line}</td>
       <td class="mono">${esc(x.cwe||'—')}</td>
     </tr>

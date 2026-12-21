@@ -22,6 +22,10 @@ services:
       - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
       # Токен GitHub для анализа приватных репозиториев по URL (необязательно)
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      # Необязательный API-ключ (заголовок X-API-Key), локальные пути и консоль H2
+      - SAST_API_KEY=${SAST_API_KEY:-}
+      - SAST_ALLOW_LOCAL_PATHS=${SAST_ALLOW_LOCAL_PATHS:-true}
+      - SAST_H2_CONSOLE=${SAST_H2_CONSOLE:-false}
     volumes:
       - sast-data:/app/data
       # Чтобы анализировать свой проект — раскомментируйте и укажите путь,

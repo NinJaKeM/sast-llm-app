@@ -1,5 +1,7 @@
 target/
 data/
+.env
+.env.local
 *.log
 *.class
 .idea/

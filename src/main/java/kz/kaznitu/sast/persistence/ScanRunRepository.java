@@ -14,4 +14,9 @@ public interface ScanRunRepository extends JpaRepository<ScanRun, String> {
     /** Прогон вместе с находками одним запросом (для детального отчёта). */
     @EntityGraph(attributePaths = "findings")
     Optional<ScanRun> findWithFindingsById(String id);
+
+    /** Последний успешный прогон того же проекта (кроме текущего) — для baseline/diff. */
+    @EntityGraph(attributePaths = "findings")
+    Optional<ScanRun> findFirstByProjectPathAndStatusAndIdNotOrderByStartedAtDesc(
+            String projectPath, RunStatus status, String id);
 }
