@@ -334,7 +334,7 @@ SpEL, LDAP, XSS) `TaintEngine` отслеживает, доходит ли до 
 
 ## Тесты
 
-`./mvnw test` — **80 автоматизированных тестов** в 16 классах JUnit 5, все проходят:
+`./mvnw test` — **81 автоматизированный тест** в 17 классах JUnit 5, все проходят:
 
 - `PrioritizationServiceTest` (6) — формула балла, taint, ложные срабатывания, ранги;
 - `MockLlmAnalyzerTest` (5) — эвристические оценки mock-режима;
@@ -346,6 +346,7 @@ SpEL, LDAP, XSS) `TaintEngine` отслеживает, доходит ли до 
 - `LlmConfigTest` (9) — выбор провайдера (auto/mock/openai/anthropic/ollama/openai-compatible), фолбэки;
 - `MetaControllerTest` (2) — `/api/rules` и `/api/llm/providers`;
 - `ProjectSummaryTest` (2) — агрегация проектов: метрики, рейтинги A–E, техдолг, Quality Gate, `/api/projects` и `/api/quality-gate`;
+- `NoStoreFilterTest` (1) — заголовки `Cache-Control: no-store` для UI/API (защита от устаревшей кэшированной страницы);
 - `GitHubRepoFetcherTest` (9) — разбор GitHub-ссылок (ветка/подкаталог/`git@`), zip-slip,
   лимиты распаковки, загрузка через локальный HTTP-сервер (web/API-режимы, редиректы, 404);
 - `AnalysisControllerTest` (11) — `POST /api/analyze` (path/url/ветка/ошибки/403 при запрете
