@@ -57,7 +57,7 @@ public class AnalysisController {
     @PostMapping("/analyze")
     public ResponseEntity<?> analyze(@RequestBody AnalyzeRequest request) {
         if (request == null) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Пустое тело запроса."));
+            return ResponseEntity.badRequest().body(Map.of("error", "Empty request body."));
         }
         String rawPath = request.getPath() == null ? "" : request.getPath().trim();
         String rawUrl = request.getUrl() == null ? "" : request.getUrl().trim();
@@ -77,19 +77,19 @@ public class AnalysisController {
 
         if (rawPath.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of(
-                    "error", "Укажите 'path' (каталог на диске) или 'url' (ссылка на GitHub-репозиторий)."));
+                    "error", "Specify 'path' (local directory) or 'url' (GitHub repository URL)."));
         }
         if (!allowLocalPaths) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
-                    "error", "Анализ локальных путей отключён (SAST_ALLOW_LOCAL_PATHS=false); "
-                            + "используйте 'url' с GitHub-репозиторием."));
+                    "error", "Local path analysis is disabled (SAST_ALLOW_LOCAL_PATHS=false); "
+                            + "use 'url' with a GitHub repository."));
         }
         Path path = Paths.get(rawPath);
         if (!Files.exists(path)) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Путь не найден: " + path));
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Path not found: " + path));
         }
         if (!Files.isDirectory(path)) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Путь не является каталогом: " + path));
+            return ResponseEntity.badRequest().body(Map.of("error", "Path is not a directory: " + path));
         }
         return enqueue(path);
     }
@@ -100,8 +100,8 @@ public class AnalysisController {
         Path sample = Paths.get("samples", dir);
         if (!Files.exists(sample)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
-                    "error", "Встроенный пример не найден: " + sample.toAbsolutePath()
-                            + ". Запускайте приложение из каталога проекта sast-llm-app."));
+                    "error", "Built-in sample not found: " + sample.toAbsolutePath()
+                            + ". Start the application from the sast-llm-app project directory."));
         }
         return enqueue(sample);
     }
@@ -136,7 +136,7 @@ public class AnalysisController {
         return runService.getReport(id)
                 .<ResponseEntity<?>>map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(Map.of("error", "Прогон не найден: " + id)));
+                        .body(Map.of("error", "Run not found: " + id)));
     }
 
     @GetMapping("/runs/{id}/status")
@@ -144,6 +144,6 @@ public class AnalysisController {
         return runService.statusOf(id)
                 .<ResponseEntity<?>>map(s -> ResponseEntity.ok(Map.of("runId", id, "status", s.name())))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(Map.of("error", "Прогон не найден: " + id)));
+                        .body(Map.of("error", "Run not found: " + id)));
     }
 }

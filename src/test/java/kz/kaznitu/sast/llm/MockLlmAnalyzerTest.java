@@ -63,7 +63,7 @@ class MockLlmAnalyzerTest {
         LlmAssessment a = mock.assess(List.of(f)).get("s");
         assertEquals(95, a.exploitability());  // 85+10
         assertEquals(85, a.confidence());      // 65+20
-        assertTrue(a.rationale().contains("достижим"));
+        assertTrue(a.rationale().contains("reachable"));
     }
 
     @Test

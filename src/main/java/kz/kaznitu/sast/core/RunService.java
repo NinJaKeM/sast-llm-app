@@ -1,8 +1,11 @@
 package kz.kaznitu.sast.core;
 
+import kz.kaznitu.sast.api.dto.ProjectSummary;
 import kz.kaznitu.sast.api.dto.RunSummary;
 import kz.kaznitu.sast.model.AnalysisReport;
+import kz.kaznitu.sast.model.Category;
 import kz.kaznitu.sast.model.Finding;
+import kz.kaznitu.sast.model.Severity;
 import kz.kaznitu.sast.persistence.FindingEntity;
 import kz.kaznitu.sast.persistence.RunStatus;
 import kz.kaznitu.sast.persistence.ScanRun;
@@ -10,7 +13,10 @@ import kz.kaznitu.sast.persistence.ScanRunRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -108,6 +114,107 @@ public class RunService {
             run.setError(message != null && message.length() > 1900 ? message.substring(0, 1900) : message);
             repository.save(run);
         });
+    }
+
+    /**
+     * SonarQube-style project list: the latest run of each analyzed project (path or URL)
+     * with aggregated metrics, ratings and quality-gate status.
+     */
+    @Transactional(readOnly = true)
+    public List<ProjectSummary> listProjects(double threshold) {
+        List<ScanRun> runs = repository.findAllByOrderByStartedAtDesc();
+        Map<String, ScanRun> latestByProject = new LinkedHashMap<>();
+        for (ScanRun run : runs) {
+            if (run.getProjectPath() != null) {
+                latestByProject.putIfAbsent(run.getProjectPath(), run);
+            }
+        }
+        List<ProjectSummary> result = new ArrayList<>();
+        for (ScanRun run : latestByProject.values()) {
+            result.add(toProjectSummary(run, threshold));
+        }
+        return result;
+    }
+
+    private ProjectSummary toProjectSummary(ScanRun run, double threshold) {
+        List<Finding> findings = run.getFindings().stream().map(this::toFinding).toList();
+        Map<String, Long> bySeverity = countBy(findings, f -> f.effectiveSeverity().name());
+        Map<String, Long> byCategory = countBy(findings, f -> f.getCategory().name());
+        int newFindings = (int) findings.stream()
+                .filter(f -> Boolean.TRUE.equals(f.getNewFinding())).count();
+        int vulnerabilities = (int) findings.stream()
+                .filter(f -> f.getCategory() == Category.SECURITY).count();
+        int codeSmells = (int) findings.stream()
+                .filter(f -> f.getCategory() == Category.TECH_DEBT).count();
+        int debtMinutes = findings.stream()
+                .filter(f -> f.getCategory() == Category.TECH_DEBT)
+                .mapToInt(f -> switch (f.effectiveSeverity()) {
+                    case CRITICAL -> 60;
+                    case HIGH -> 30;
+                    case MEDIUM -> 15;
+                    case LOW -> 5;
+                    case INFO -> 0;
+                }).sum();
+        int blocking = (int) findings.stream()
+                .filter(f -> !f.isFalsePositive() && f.getPriorityScore() >= threshold).count();
+        String gateStatus = run.getStatus() != RunStatus.DONE ? "NOT_COMPUTED"
+                : (blocking > 0 ? "FAILED" : "PASSED");
+        String securityRating = rating(findings.stream()
+                .filter(f -> f.getCategory() == Category.SECURITY)
+                .map(Finding::effectiveSeverity).toList());
+        String maintainabilityRating = rating(findings.stream()
+                .filter(f -> f.getCategory() == Category.TECH_DEBT)
+                .map(Finding::effectiveSeverity).toList());
+        Instant when = run.getFinishedAt() != null ? run.getFinishedAt() : run.getStartedAt();
+        return new ProjectSummary(
+                projectKey(run.getProjectPath()), projectName(run.getProjectPath()), run.getProjectPath(),
+                run.getId(), run.getStatus(), when, run.getScannedFiles(), run.getTotalFindings(),
+                bySeverity, byCategory, newFindings, vulnerabilities, codeSmells, debtMinutes,
+                securityRating, maintainabilityRating, gateStatus, blocking, threshold,
+                run.getLlmProvider(), run.getLlmModel());
+    }
+
+    private static String projectKey(String projectPath) {
+        return UUID.nameUUIDFromBytes(("sast-project:" + projectPath).getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private static String projectName(String projectPath) {
+        if (projectPath == null || projectPath.isBlank()) {
+            return "unknown";
+        }
+        String p = projectPath.trim();
+        int gh = p.indexOf("github.com/");
+        if (gh >= 0) {
+            String after = p.substring(gh + "github.com/".length());
+            String[] parts = after.split("/");
+            if (parts.length >= 2) {
+                String repo = parts[1].replaceAll("\\.git$", "");
+                return parts[0] + "/" + repo;
+            }
+        }
+        String normalized = p.replace('\\', '/');
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        int slash = normalized.lastIndexOf('/');
+        return slash >= 0 && slash < normalized.length() - 1
+                ? normalized.substring(slash + 1) : normalized;
+    }
+
+    /** SonarQube-like A..E rating derived from the worst severity in the category. */
+    private static String rating(List<Severity> severities) {
+        if (severities.isEmpty()) {
+            return "A";
+        }
+        Severity worst = severities.stream()
+                .max(Comparator.comparingInt(Severity::weight)).orElse(Severity.INFO);
+        return switch (worst) {
+            case CRITICAL -> "E";
+            case HIGH -> "D";
+            case MEDIUM -> "C";
+            case LOW -> "B";
+            case INFO -> "A";
+        };
     }
 
     @Transactional(readOnly = true)

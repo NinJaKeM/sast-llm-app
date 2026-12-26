@@ -49,7 +49,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType("application/json;charset=UTF-8");
         response.getOutputStream().write(
-                "{\"error\":\"Неверный или отсутствующий API-ключ (заголовок X-API-Key).\"}"
+                "{\"error\":\"Invalid or missing API key (X-API-Key header).\"}"
                         .getBytes(StandardCharsets.UTF_8));
     }
 

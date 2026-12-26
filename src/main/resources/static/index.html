@@ -1,306 +1,916 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>SAST-LLM · анализ Spring Boot</title>
+<title>SAST-LLM · Static Code Analysis</title>
 <style>
   :root {
-    --bg: #0f1216; --panel: #171b21; --panel2: #1e242c; --border: #2a313b;
-    --text: #e6e9ee; --muted: #9aa4b2; --accent: #4c8dff;
-    --crit: #e5484d; --high: #f76808; --med: #f0c000; --low: #30a46c; --info: #7b8794;
+    --bg: #f3f6f9; --panel: #ffffff; --border: #e1e6ee; --border-soft: #eef2f6;
+    --text: #1f2d3d; --muted: #6b778c; --accent: #1f6feb; --accent-dark: #1559c4; --accent-soft: #e8f0fe;
+    --crit: #d32f2f; --high: #e65100; --med: #b7791f; --low: #2f855a; --info: #6b7280;
+    --pass: #18794e; --pass-bg: #e7f6ec; --fail: #b42318; --fail-bg: #fde8e8;
+    --radius: 10px; --shadow: 0 1px 2px rgba(16,24,40,.05);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
-  header { padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 12px; }
-  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
-  header .sub { color: var(--muted); font-size: 13px; }
-  .layout { display: grid; grid-template-columns: 300px 1fr; min-height: calc(100vh - 57px); }
-  .sidebar { border-right: 1px solid var(--border); padding: 16px; overflow-y: auto; }
-  .main { padding: 24px; overflow-y: auto; }
-  .controls { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-  input[type=text] { width: 100%; padding: 9px 10px; background: var(--panel2); border: 1px solid var(--border);
-    border-radius: 7px; color: var(--text); font-size: 13px; }
-  button { padding: 9px 12px; border: none; border-radius: 7px; background: var(--accent); color: #fff;
-    font-size: 13px; cursor: pointer; font-weight: 500; }
-  button.secondary { background: var(--panel2); border: 1px solid var(--border); color: var(--text); }
-  button:hover { filter: brightness(1.1); }
-  button:disabled { opacity: .5; cursor: default; }
-  .runs-title { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 8px 0; }
-  .run-item { padding: 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; cursor: pointer; background: var(--panel); }
-  .run-item:hover { border-color: var(--accent); }
-  .run-item.active { border-color: var(--accent); background: var(--panel2); }
-  .run-item .path { font-size: 12px; color: var(--text); word-break: break-all; }
-  .run-item .meta { font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; }
-  .status { font-size: 10px; padding: 1px 6px; border-radius: 10px; text-transform: uppercase; letter-spacing: .4px; }
-  .status.QUEUED, .status.RUNNING { background: #243; color: #8fd; }
-  .status.DONE { background: #1d3b2a; color: #5fe0a0; }
-  .status.FAILED { background: #3b1d22; color: #ff8088; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 12px; margin-bottom: 20px; }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-  .card .k { font-size: 12px; color: var(--muted); }
-  .card .v { font-size: 22px; font-weight: 600; margin-top: 4px; }
-  .sevbar { display: flex; height: 10px; border-radius: 6px; overflow: hidden; margin: 6px 0 18px; border: 1px solid var(--border); }
-  .sevbar span { display: block; }
-  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 20px; }
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; color: var(--muted); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
-  td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  tr.frow { cursor: pointer; }
-  tr.frow:hover { background: var(--panel); }
-  .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; color: #0b0d10; white-space: nowrap; }
-  .score { font-variant-numeric: tabular-nums; font-weight: 600; }
-  .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px; color: var(--muted); }
-  .detail { background: var(--panel2); }
-  .detail td { padding: 14px 16px; }
-  .detail .code { background: #0b0d10; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
-    font-family: ui-monospace, Consolas, monospace; font-size: 12px; overflow-x: auto; white-space: pre-wrap; margin: 6px 0; }
-  .detail .label { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-top: 10px; }
-  .fp { opacity: .5; }
-  .empty { color: var(--muted); padding: 40px; text-align: center; }
-  .pill { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; }
-  .pill.reach { color: #ff8088; border-color: #5a2a2e; }
-  .pill.noreach { color: #7b8794; }
-  .pill.new { color: #5fe0a0; border-color: #1d3b2a; }
-  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
-  .filters input[type=text] { flex: 1 1 220px; width: auto; }
-  .filters select { padding: 9px 10px; background: var(--panel2); border: 1px solid var(--border);
-    border-radius: 7px; color: var(--text); font-size: 13px; }
-  .filters .count { align-self: center; font-size: 12px; color: var(--muted); }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* top bar */
+  .topbar { position: sticky; top: 0; z-index: 30; height: 60px; background: var(--panel);
+    border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 22px; padding: 0 24px; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 210px; }
+  .logo { width: 34px; height: 34px; border-radius: 8px; background: linear-gradient(135deg, #1f6feb, #0b3d91);
+    color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+  .brand-name { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
+  .brand-sub { font-size: 11px; color: var(--muted); }
+  .nav { display: flex; gap: 4px; flex: 1; }
+  .nav-btn { border: none; background: transparent; color: #334155; font-size: 14px; font-weight: 500;
+    padding: 8px 14px; border-radius: 7px; cursor: pointer; }
+  .nav-btn:hover { background: #f1f5f9; }
+  .nav-btn.active { background: var(--accent-soft); color: var(--accent-dark); font-weight: 600; }
+  .llm-pill { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: #f1f5f9;
+    border: 1px solid var(--border); color: #475569; white-space: nowrap; }
+
+  /* layout */
+  .page { max-width: 1360px; margin: 0 auto; padding: 24px; }
+  .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+  .page-head h1 { margin: 0; font-size: 24px; letter-spacing: -.2px; }
+  .page-head .subtitle { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 12.5px; }
+  .path { color: var(--muted); font-size: 12px; word-break: break-all; }
+  .empty { color: var(--muted); text-align: center; padding: 34px 16px; }
+
+  /* buttons & inputs */
+  .btn { border: 1px solid var(--border); background: #fff; color: var(--text); padding: 9px 14px;
+    border-radius: 7px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #f8fafc; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-dark); }
+  .btn.small { padding: 6px 10px; font-size: 12px; }
+  .link-btn { border: none; background: none; color: var(--accent); padding: 0; font: inherit;
+    font-weight: 600; cursor: pointer; text-align: left; }
+  .link-btn:hover { text-decoration: underline; }
+  input[type=text], input[type=password], select {
+    padding: 9px 11px; border: 1px solid #cfd8e3; border-radius: 7px; font-size: 13.5px;
+    background: #fff; color: var(--text); outline: none; }
+  input[type=text]:focus, input[type=password]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(31,111,235,.12); }
+  .analyze-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .analyze-row input[type=text] { flex: 1 1 360px; }
+  details.settings { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  details.settings summary { cursor: pointer; user-select: none; }
+  details.settings .settings-body { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  details.settings input[type=password] { width: 280px; }
+
+  /* tables */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .45px;
+    color: var(--muted); font-weight: 600; padding: 10px 12px; border-bottom: 1px solid var(--border);
+    white-space: nowrap; background: #fbfcfe; }
+  td { padding: 11px 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; font-size: 13.5px; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: #f8fafd; }
+  tr.issue-row { cursor: pointer; }
+  .rules-table th { background: #fbfcfe; }
+
+  /* badges */
+  .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+  .sev-CRITICAL { background: #fde8e8; color: #b42318; }
+  .sev-HIGH { background: #fff0e0; color: #b54708; }
+  .sev-MEDIUM { background: #fff7db; color: #8a6a00; }
+  .sev-LOW { background: #e6f6ee; color: #1b7a43; }
+  .sev-INFO { background: #eef1f5; color: #4b5563; }
+  .type-Vulnerability { background: #f3e8ff; color: #6b21a8; }
+  .type-CodeSmell { background: #e0f2fe; color: #075985; }
+  .gate-PASSED { background: var(--pass-bg); color: var(--pass); }
+  .gate-FAILED { background: var(--fail-bg); color: var(--fail); }
+  .gate-NOT_COMPUTED { background: #eef1f5; color: #4b5563; }
+  .taint-yes { background: #fde8e8; color: #b42318; }
+  .taint-no { background: #eef1f5; color: #4b5563; }
+  .taint-none { background: #f1f5f9; color: #94a3b8; }
+  .new-tag { background: #e8f0fe; color: #1559c4; }
+  .rating { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+    border-radius: 7px; font-weight: 800; font-size: 13px; color: #fff; }
+  .rating-A { background: #2f9e44; } .rating-B { background: #74b816; } .rating-C { background: #f08c00; }
+  .rating-D { background: #e8590c; } .rating-E { background: #c92a2a; }
+
+  /* severity bar & legend */
+  .sev-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: #e8edf3; margin: 6px 0 10px; }
+  .sev-bar span { display: block; height: 100%; }
+  .sev-crit { background: var(--crit); } .sev-high { background: var(--high); } .sev-med { background: var(--med); }
+  .sev-low { background: var(--low); } .sev-info { background: var(--info); }
+  .sev-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .sev-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
+  .sev-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+  .sev-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700;
+    padding: 1px 6px; border-radius: 5px; background: #f1f5f9; color: #475569; }
+  .sev-chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  /* overview */
+  .overview-grid { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 16px; margin-bottom: 16px; }
+  .gate-card { border-left: 5px solid var(--pass); }
+  .gate-card.FAILED { border-left-color: var(--fail); }
+  .gate-card.NOT_COMPUTED { border-left-color: #94a3b8; }
+  .gate-card .gate-title { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+  .gate-card .gate-status { font-size: 24px; font-weight: 800; margin: 4px 0 6px; }
+  .gate-card.FAILED .gate-status { color: var(--fail); }
+  .gate-card.PASSED .gate-status { color: var(--pass); }
+  .metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .metric { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; box-shadow: var(--shadow); }
+  .metric .label { font-size: 11px; text-transform: uppercase; letter-spacing: .45px; color: var(--muted); font-weight: 600; }
+  .metric .value { font-size: 25px; font-weight: 700; margin-top: 4px; }
+  .metric .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .two-col { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .rating-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-soft); }
+  .rating-row:last-child { border-bottom: none; }
+  .rating-row .rating { width: 34px; height: 34px; font-size: 16px; border-radius: 9px; }
+  .rating-row .name { font-weight: 600; font-size: 13.5px; }
+  .rating-row .desc { font-size: 12px; color: var(--muted); }
+  .breadcrumb { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .breadcrumb a { cursor: pointer; }
+  .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .section-head h2 { margin: 0; }
+
+  /* filters */
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .filters input[type=text] { flex: 1 1 240px; min-width: 200px; }
+  .filters .count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .check-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #475569; cursor: pointer; white-space: nowrap; }
+
+  /* drawer */
+  .drawer-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.38); z-index: 60; display: flex; justify-content: flex-end; }
+  .drawer { width: min(600px, 100%); height: 100%; background: #fff; overflow-y: auto; padding: 22px 24px 40px;
+    box-shadow: -8px 0 30px rgba(15,23,42,.2); }
+  .drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .drawer-close { border: none; background: #f1f5f9; width: 32px; height: 32px; border-radius: 8px; cursor: pointer; font-size: 16px; color: #475569; }
+  .drawer-close:hover { background: #e2e8f0; }
+  .drawer h2 { margin: 12px 0 4px; font-size: 20px; }
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin: 16px 0; }
+  .detail-grid .dt { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 600; }
+  .detail-grid .dd { font-size: 13.5px; margin-top: 2px; word-break: break-word; }
+  .detail-wide { grid-column: 1 / -1; }
+  .detail-block { margin-top: 14px; }
+  .detail-block .dt { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 600; margin-bottom: 5px; }
+  .code-box { background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 12px 14px; overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  .note-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+  .note-box.remediation { background: #f0fdf4; border-color: #c9ecd5; }
+  .fp-warning { background: #fff7db; border: 1px solid #f3e1a7; color: #7a5b00; padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-top: 10px; }
+
+  /* job bar, toast */
+  .job-bar { position: fixed; top: 60px; left: 0; right: 0; z-index: 45; background: var(--accent-soft);
+    color: var(--accent-dark); border-bottom: 1px solid #c7dbfb; padding: 7px 16px; font-size: 13px; font-weight: 600; text-align: center; }
+  .job-bar.hidden { display: none; }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #9dbcf5; border-top-color: var(--accent);
+    border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 7px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .toasts { position: fixed; right: 18px; bottom: 18px; z-index: 100; display: flex; flex-direction: column; gap: 8px; max-width: 440px; }
+  .toast { background: #1f2d3d; color: #fff; padding: 11px 14px; border-radius: 8px; font-size: 13px; box-shadow: 0 6px 18px rgba(15,23,42,.25); }
+  .toast.error { background: #b42318; } .toast.success { background: #18794e; }
+  .section-gap { height: 8px; }
+
+  @media (max-width: 900px) {
+    .overview-grid, .two-col { grid-template-columns: 1fr; }
+    .brand-sub { display: none; }
+    .topbar { gap: 10px; padding: 0 12px; overflow-x: auto; }
+    .page { padding: 16px; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>SAST-LLM</h1>
-  <span class="sub">Анализ и приоритизация рисков безопасности и техдолга в Spring Boot на основе LLM</span>
-</header>
-<div class="layout">
-  <aside class="sidebar">
-    <div class="controls">
-      <input id="path" type="text" placeholder="Путь к проекту или URL GitHub: https://github.com/user/repo"/>
-      <button id="btnAnalyze" onclick="analyzePath()">Анализировать путь / репозиторий</button>
-      <button class="secondary" id="btnSample" onclick="analyzeSample()">Анализировать пример</button>
-      <button class="secondary" id="btnAdvanced" onclick="analyzeAdvanced()">Анализировать расширенный пример</button>
-      <input id="apiKey" type="password" placeholder="API-ключ (если включён SAST_API_KEY)" autocomplete="off"/>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">S</div>
+    <div>
+      <div class="brand-name">SAST-LLM</div>
+      <div class="brand-sub">Static Code Analysis · Spring Boot</div>
     </div>
-    <div class="runs-title">Прогоны</div>
-    <div id="runs"></div>
-  </aside>
-  <main class="main">
-    <div id="report"><div class="empty">Выберите прогон слева или запустите анализ.</div></div>
-  </main>
-</div>
+  </div>
+  <nav class="nav" id="nav">
+    <button class="nav-btn" data-view="projects" onclick="navigate('projects')">Projects</button>
+    <button class="nav-btn" data-view="issues" onclick="navigate('issues')">Issues</button>
+    <button class="nav-btn" data-view="rules" onclick="navigate('rules')">Rules</button>
+    <button class="nav-btn" data-view="gate" onclick="navigate('gate')">Quality Gate</button>
+  </nav>
+  <span class="llm-pill" id="llmBadge">LLM: …</span>
+</header>
+<div id="jobBar" class="job-bar hidden"><span class="spinner"></span><span id="jobText"></span></div>
+<main id="app" class="page"></main>
+<div id="drawer"></div>
+<div id="toasts" class="toasts"></div>
 
 <script>
-const SEV = {
-  CRITICAL: { c: 'var(--crit)', w: 5 }, HIGH: { c: 'var(--high)', w: 4 },
-  MEDIUM: { c: 'var(--med)', w: 3 }, LOW: { c: 'var(--low)', w: 2 }, INFO: { c: 'var(--info)', w: 1 }
+const SEV_ORDER = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'];
+const SEV_COLOR = { CRITICAL: 'var(--crit)', HIGH: 'var(--high)', MEDIUM: 'var(--med)', LOW: 'var(--low)', INFO: 'var(--info)' };
+const SEV_CLASS = { CRITICAL: 'sev-crit', HIGH: 'sev-high', MEDIUM: 'sev-med', LOW: 'sev-low', INFO: 'sev-info' };
+
+const state = {
+  view: 'projects',
+  projects: [],
+  rules: [],
+  llm: null,
+  qualityGate: null,
+  activeProjectKey: null,
+  activeReport: null,
+  reportForRun: null,
+  issueFilters: { search: '', type: '', severity: '', reachability: '', newOnly: false },
+  ruleFilters: { search: '', type: '' }
 };
-const ORDER = ['CRITICAL','HIGH','MEDIUM','LOW','INFO'];
-let activeRun = null;
-let pollTimer = null;
-let currentReport = null;
 
-function esc(s){ return (s==null?'':String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+/* ---------- helpers ---------- */
+function esc(s) {
+  return (s == null ? '' : String(s)).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function fmtDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d)) return '—';
+  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+function fmtDebt(min) {
+  if (!min) return '0 min';
+  if (min >= 60) { const h = Math.floor(min / 60); const m = min % 60; return m ? `${h}h ${m}m` : `${h}h`; }
+  return `${min} min`;
+}
+function effectiveSev(f) { return String(f.llmSeverity || f.baseSeverity || 'INFO').toUpperCase(); }
+function findingType(f) { return f.category === 'SECURITY' ? 'Vulnerability' : 'Code Smell'; }
+function typeClass(t) { return t === 'Vulnerability' ? 'type-Vulnerability' : 'type-CodeSmell'; }
+function gateLabel(s) { return s === 'PASSED' ? 'Passed' : s === 'FAILED' ? 'Failed' : s === 'NOT_COMPUTED' ? 'Not computed' : (s || '—'); }
+function gateBadge(s) { return `<span class="badge gate-${esc(s || 'NOT_COMPUTED')}">${esc(gateLabel(s))}</span>`; }
+function sevBadge(sev) { return `<span class="badge sev-${esc(sev)}">${esc(sev)}</span>`; }
+function typeBadge(f) { const t = findingType(f); return `<span class="badge ${typeClass(t)}">${esc(t)}</span>`; }
+function ratingBadge(r, label) { return `<span class="rating rating-${esc(r)}" title="${esc(label || '')}">${esc(r || 'A')}</span>`; }
+function reachBadge(f) {
+  if (f.reachable === true) return '<span class="badge taint-yes">Reachable</span>';
+  if (f.reachable === false) return '<span class="badge taint-no">Not reachable</span>';
+  return '<span class="badge taint-none">Not tracked</span>';
+}
+function reachText(f) {
+  if (f.reachable === true) return 'Reachable from user input';
+  if (f.reachable === false) return 'Not reachable from user input';
+  return 'Not tracked by data-flow analysis';
+}
+function sevCounts(map) {
+  const c = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 };
+  Object.entries(map || {}).forEach(([k, v]) => { const key = String(k).toUpperCase(); if (key in c) c[key] = Number(v) || 0; });
+  return c;
+}
+function sevBar(map) {
+  const c = sevCounts(map); const total = SEV_ORDER.reduce((a, k) => a + c[k], 0);
+  if (!total) return '<div class="sev-bar"><span style="flex:1;background:#e8edf3"></span></div>';
+  return `<div class="sev-bar">${SEV_ORDER.filter(k => c[k] > 0).map(k =>
+    `<span class="${SEV_CLASS[k]}" style="flex:${c[k]}" title="${k}: ${c[k]}"></span>`).join('')}</div>`;
+}
+function sevLegend(map) {
+  const c = sevCounts(map);
+  return `<div class="sev-legend">${SEV_ORDER.map(k =>
+    `<span><i style="background:${SEV_COLOR[k]}"></i>${k} <b>${c[k]}</b></span>`).join('')}</div>`;
+}
+function sevChips(map) {
+  const c = sevCounts(map);
+  const any = SEV_ORDER.some(k => c[k] > 0);
+  if (!any) return '<span class="muted small">None</span>';
+  return `<div class="sev-chips">${SEV_ORDER.filter(k => c[k] > 0).map(k =>
+    `<span class="sev-chip" title="${k}"><i style="background:${SEV_COLOR[k]}"></i>${k.slice(0, 1)} ${c[k]}</span>`).join('')}</div>`;
+}
+function activeProject() { return state.projects.find(p => p.key === state.activeProjectKey) || null; }
+function apiKey() { return (localStorage.getItem('sastApiKey') || '').trim(); }
 
-const apiKeyEl = document.getElementById('apiKey');
-apiKeyEl.value = localStorage.getItem('sastApiKey') || '';
-apiKeyEl.addEventListener('input', () => localStorage.setItem('sastApiKey', apiKeyEl.value.trim()));
+function toast(msg, kind) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.textContent = msg;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 5200);
+}
+function showJob(text) { document.getElementById('jobText').textContent = text; document.getElementById('jobBar').classList.remove('hidden'); }
+function hideJob() { document.getElementById('jobBar').classList.add('hidden'); }
 
-function apiHeaders(extra){
-  const h = Object.assign({}, extra || {});
-  const k = (localStorage.getItem('sastApiKey') || '').trim();
-  if(k) h['X-API-Key'] = k;
-  return h;
+/* ---------- API ---------- */
+async function api(path, options) {
+  const opts = Object.assign({}, options || {});
+  const headers = Object.assign({ 'Accept': 'application/json' }, opts.headers || {});
+  const key = apiKey();
+  if (key) headers['X-API-Key'] = key;
+  if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  opts.headers = headers;
+  const res = await fetch(path, opts);
+  let body = null;
+  try { body = await res.json(); } catch (e) { body = null; }
+  if (!res.ok) {
+    const msg = (body && body.error) ? body.error : `Request failed (HTTP ${res.status})`;
+    const err = new Error(msg); err.status = res.status; throw err;
+  }
+  return body;
 }
 
-async function j(url, opts){
-  const o = Object.assign({}, opts || {});
-  o.headers = apiHeaders(o.headers);
-  const r = await fetch(url, o);
-  return { ok: r.ok, status: r.status, body: await r.json().catch(()=>({})) };
+/* ---------- data loading ---------- */
+async function refreshAll() {
+  try {
+    const [projects, rules, llm, gate] = await Promise.all([
+      api('/api/projects'), api('/api/rules'), api('/api/llm/providers'), api('/api/quality-gate')
+    ]);
+    state.projects = projects || [];
+    state.rules = rules || [];
+    state.llm = llm || null;
+    state.qualityGate = gate || null;
+  } catch (e) {
+    toast(e.message, 'error');
+    return;
+  }
+  const stored = localStorage.getItem('sastActiveProject');
+  if (!state.activeProjectKey || !state.projects.some(p => p.key === state.activeProjectKey)) {
+    state.activeProjectKey = (stored && state.projects.some(p => p.key === stored)) ? stored
+      : (state.projects.length ? state.projects[0].key : null);
+  }
+  updateTopbar();
 }
 
-async function loadRuns(){
-  const r = await j('/api/runs');
-  const el = document.getElementById('runs');
-  if(!r.body.length){ el.innerHTML = '<div class="empty" style="padding:16px">Пока нет прогонов.</div>'; return; }
-  el.innerHTML = r.body.map(run => `
-    <div class="run-item ${run.id===activeRun?'active':''}" onclick="openRun('${run.id}')">
-      <div class="path">${esc(run.projectPath)}</div>
-      <div class="meta">
-        <span class="status ${run.status}">${run.status}</span>
-        <span>${run.status==='DONE'? run.totalFindings+' находок' : ''}</span>
+async function ensureReport() {
+  const proj = activeProject();
+  if (!proj || !proj.lastRunId) { state.activeReport = null; state.reportForRun = null; return; }
+  if (state.reportForRun === proj.lastRunId && state.activeReport) return;
+  state.activeReport = null; state.reportForRun = null;
+  try {
+    state.activeReport = await api('/api/runs/' + encodeURIComponent(proj.lastRunId));
+    state.reportForRun = proj.lastRunId;
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function selectProject(key, view) {
+  state.activeProjectKey = key;
+  localStorage.setItem('sastActiveProject', key);
+  state.view = view || 'overview';
+  state.issueFilters = { search: '', type: '', severity: '', reachability: '', newOnly: false };
+  closeDrawer();
+  await ensureReport();
+  render();
+}
+
+async function navigate(view) {
+  state.view = view;
+  closeDrawer();
+  if ((view === 'overview' || view === 'issues') && !state.activeProjectKey && state.projects.length) {
+    state.activeProjectKey = state.projects[0].key;
+    localStorage.setItem('sastActiveProject', state.activeProjectKey);
+  }
+  if (view === 'overview' || view === 'issues') await ensureReport();
+  render();
+}
+
+function updateTopbar() {
+  const activeNav = state.view === 'overview' ? 'projects' : state.view;
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === activeNav));
+  const badge = document.getElementById('llmBadge');
+  if (state.llm) {
+    badge.textContent = `LLM: ${state.llm.activeProvider} / ${state.llm.activeModel}`;
+    badge.title = `${(state.llm.providers || []).length} LLM providers supported`;
+  } else {
+    badge.textContent = 'LLM: —';
+  }
+}
+
+/* ---------- analysis ---------- */
+async function submitAnalysis(kind) {
+  let url, body = null, label;
+  if (kind === 'sample' || kind === 'advanced') {
+    url = '/api/analyze/sample' + (kind === 'advanced' ? '?variant=advanced' : '');
+    label = kind === 'advanced' ? 'advanced sample' : 'sample project';
+  } else {
+    const el = document.getElementById('analyzeInput');
+    const val = (el ? el.value : '').trim();
+    if (!val) { toast('Enter a local project path or a GitHub URL', 'error'); return; }
+    const isRepo = /^(https?:\/\/|git@)/i.test(val) || /^github\.com\//i.test(val);
+    url = '/api/analyze';
+    body = JSON.stringify(isRepo ? { url: val } : { path: val });
+    label = val;
+  }
+  try {
+    showJob(`Queued: ${label}`);
+    const res = await api(url, body ? { method: 'POST', body } : { method: 'POST' });
+    await pollRun(res.runId, label);
+    toast(`Analysis completed: ${label}`, 'success');
+    await refreshAll();
+    const proj = state.projects.find(p => p.lastRunId === res.runId);
+    if (proj) {
+      await selectProject(proj.key, 'overview');
+    } else {
+      render();
+    }
+  } catch (e) {
+    hideJob();
+    toast(e.message, 'error');
+    render();
+  }
+}
+
+async function pollRun(runId, label) {
+  for (let i = 0; i < 900; i++) {
+    await sleep(i < 10 ? 400 : 1200);
+    const st = await api('/api/runs/' + encodeURIComponent(runId) + '/status');
+    if (st.status === 'DONE') { hideJob(); return; }
+    if (st.status === 'FAILED') { hideJob(); throw new Error(`Analysis failed: ${label} (see server logs)`); }
+    showJob(`${st.status === 'RUNNING' ? 'Running' : 'Queued'} analysis: ${label}`);
+  }
+  hideJob();
+  throw new Error('Analysis timed out');
+}
+
+async function reanalyzeActive() {
+  const proj = activeProject();
+  if (!proj) return;
+  const val = proj.projectPath;
+  const isRepo = /^(https?:\/\/|git@)/i.test(val) || /^github\.com\//i.test(val);
+  try {
+    showJob(`Queued: ${val}`);
+    const res = await api('/api/analyze', { method: 'POST', body: JSON.stringify(isRepo ? { url: val } : { path: val }) });
+    await pollRun(res.runId, val);
+    toast('Re-analysis completed', 'success');
+    await refreshAll();
+    const proj2 = state.projects.find(p => p.lastRunId === res.runId);
+    if (proj2) await selectProject(proj2.key, state.view === 'issues' ? 'issues' : 'overview');
+  } catch (e) {
+    hideJob();
+    toast(e.message, 'error');
+  }
+}
+
+/* ---------- main render ---------- */
+function render() {
+  updateTopbar();
+  const app = document.getElementById('app');
+  if (state.view === 'projects') app.innerHTML = viewProjects();
+  else if (state.view === 'overview') app.innerHTML = viewOverview();
+  else if (state.view === 'issues') app.innerHTML = viewIssues();
+  else if (state.view === 'rules') app.innerHTML = viewRules();
+  else if (state.view === 'gate') app.innerHTML = viewGate();
+  else app.innerHTML = viewProjects();
+  if (state.view === 'issues') renderIssueTable();
+  if (state.view === 'rules') renderRulesTable();
+}
+
+/* ---------- Projects view ---------- */
+function viewProjects() {
+  const rows = state.projects.map(p => `
+    <tr>
+      <td>
+        <button class="link-btn" onclick="selectProject('${esc(p.key)}','overview')">${esc(p.name)}</button>
+        <div class="path">${esc(p.projectPath)}</div>
+        <div class="muted small">LLM: ${esc(p.llmProvider || '—')} / ${esc(p.llmModel || '—')}</div>
+      </td>
+      <td>${gateBadge(p.qualityGateStatus)}${p.qualityGateStatus === 'FAILED' ? `<div class="small muted">${p.blockingFindings} blocking</div>` : ''}</td>
+      <td><b>${p.totalFindings}</b>${p.newFindings > 0 ? ` <span class="badge new-tag">+${p.newFindings} new</span>` : ''}</td>
+      <td>${p.vulnerabilities}</td>
+      <td>${p.codeSmells}</td>
+      <td>${sevChips(p.bySeverity)}</td>
+      <td>${esc(fmtDebt(p.debtMinutes))}</td>
+      <td>
+        <span title="Security rating">${ratingBadge(p.securityRating, 'Security rating')}</span>
+        <span title="Maintainability rating">${ratingBadge(p.maintainabilityRating, 'Maintainability rating')}</span>
+      </td>
+      <td class="small">${esc(fmtDate(p.lastAnalysisAt))}</td>
+      <td style="white-space:nowrap">
+        <button class="btn small" onclick="selectProject('${esc(p.key)}','issues')">Issues</button>
+      </td>
+    </tr>`).join('');
+
+  return `
+    <div class="page-head">
+      <div>
+        <h1>Projects</h1>
+        <div class="subtitle">Latest analysis of each project: quality gate, vulnerabilities, code smells and technical debt</div>
       </div>
-    </div>`).join('');
-}
-
-async function openRun(id){
-  activeRun = id;
-  await loadRuns();
-  const st = await j('/api/runs/'+id+'/status');
-  const status = st.body.status;
-  if(status==='QUEUED' || status==='RUNNING'){
-    document.getElementById('report').innerHTML = `<div class="empty">Анализ выполняется… <span class="pill">${status}</span></div>`;
-    schedulePoll(id);
-    return;
-  }
-  const r = await j('/api/runs/'+id);
-  if(status==='FAILED'){
-    document.getElementById('report').innerHTML = `<div class="empty">Прогон завершился ошибкой.</div>`;
-    return;
-  }
-  renderReport(r.body);
-}
-
-function schedulePoll(id){
-  clearTimeout(pollTimer);
-  pollTimer = setTimeout(()=>{ if(activeRun===id) openRun(id); }, 1500);
-}
-
-function renderReport(rep){
-  currentReport = rep;
-  const f = rep.findings || [];
-  const total = rep.totalFindings || 0;
-  const counts = {}; ORDER.forEach(s=>counts[s]=0);
-  (Object.entries(rep.bySeverity||{})).forEach(([k,v])=>counts[k]=v);
-  const bar = ORDER.map(s => counts[s]>0 ?
-    `<span style="flex:${counts[s]};background:${SEV[s].c}" title="${s}: ${counts[s]}"></span>` : '').join('');
-  const legend = ORDER.map(s => `<span><i style="background:${SEV[s].c}"></i>${s} ${counts[s]}</span>`).join('');
-  const cat = rep.byCategory || {};
-
-  document.getElementById('report').innerHTML = `
-    <div class="cards">
-      <div class="card"><div class="k">LLM-провайдер</div><div class="v">${esc(rep.llmProvider)}</div></div>
-      <div class="card"><div class="k">Модель</div><div class="v" style="font-size:15px">${esc(rep.llmModel)}</div></div>
-      <div class="card"><div class="k">Файлов</div><div class="v">${rep.scannedFiles}</div></div>
-      <div class="card"><div class="k">Находок</div><div class="v">${total}</div></div>
-      <div class="card"><div class="k">Безопасность / Техдолг</div><div class="v" style="font-size:16px">${cat.SECURITY||0} / ${cat.TECH_DEBT||0}</div></div>
     </div>
-    <div class="sevbar">${bar||'<span style="flex:1;background:var(--border)"></span>'}</div>
-    <div class="legend">${legend}</div>
-    <div class="filters">
-      <input id="fSearch" type="text" placeholder="Поиск: правило, файл, CWE, код…" oninput="applyFilters()"/>
-      <select id="fSeverity" onchange="applyFilters()">
-        <option value="">Любая серьёзность</option>
-        ${ORDER.map(s=>`<option value="${s}">${s}</option>`).join('')}
-      </select>
-      <select id="fCategory" onchange="applyFilters()">
-        <option value="">Все категории</option>
-        <option value="SECURITY">Безопасность</option>
-        <option value="TECH_DEBT">Техдолг</option>
-      </select>
-      <select id="fReach" onchange="applyFilters()">
-        <option value="">Любая достижимость</option>
-        <option value="true">Достижимо</option>
-        <option value="false">Не достижимо</option>
-        <option value="none">Не отслеживается</option>
-      </select>
-      <label class="pill" style="display:flex;align-items:center;gap:5px;cursor:pointer">
-        <input type="checkbox" id="fNew" onchange="applyFilters()"/> только новые
-      </label>
-      <span id="fCount" class="count"></span>
+
+    <div class="card">
+      <h2>Analyze code</h2>
+      <form class="analyze-row" onsubmit="event.preventDefault(); submitAnalysis('path');">
+        <input id="analyzeInput" type="text"
+          placeholder="Local project path or GitHub URL (https://github.com/owner/repo[/tree/<branch>[/<subdir>]])"/>
+        <button class="btn primary" type="submit">Analyze</button>
+        <button class="btn" type="button" onclick="submitAnalysis('sample')">Run sample</button>
+        <button class="btn" type="button" onclick="submitAnalysis('advanced')">Run advanced sample</button>
+      </form>
+      <details class="settings">
+        <summary>API key settings (optional)</summary>
+        <div class="settings-body">
+          <span>X-API-Key header value (stored in this browser only):</span>
+          <input id="apiKeyInput" type="password" value="${esc(apiKey())}" autocomplete="off"
+            placeholder="Required only when SAST_API_KEY is set on the server"
+            oninput="localStorage.setItem('sastApiKey', this.value.trim())"/>
+        </div>
+      </details>
     </div>
-    <table>
-      <thead><tr><th>#</th><th>Серьёзность</th><th>Балл</th><th>Правило</th><th>Файл:строка</th><th>CWE</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>`;
-  applyFilters();
+
+    <div class="card" style="padding:0">
+      <div class="section-head" style="padding:16px 18px 0;margin-bottom:6px">
+        <h2>Project portfolio</h2>
+        <span class="muted small">${state.projects.length} project${state.projects.length === 1 ? '' : 's'}</span>
+      </div>
+      ${state.projects.length ? `
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Project</th><th>Quality Gate</th><th>Issues</th><th>Vulnerabilities</th><th>Code Smells</th>
+            <th>Severity</th><th>Technical Debt</th><th>Ratings</th><th>Last Analysis</th><th></th>
+          </tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>` : `<div class="empty">No projects analyzed yet. Run an analysis above or try a built-in sample.</div>`}
+    </div>`;
 }
 
-function applyFilters(){
-  if(!currentReport) return;
-  const f = currentReport.findings || [];
-  const q = (document.getElementById('fSearch')?.value || '').trim().toLowerCase();
-  const sev = document.getElementById('fSeverity')?.value || '';
-  const cat = document.getElementById('fCategory')?.value || '';
-  const reach = document.getElementById('fReach')?.value || '';
-  const onlyNew = document.getElementById('fNew')?.checked || false;
-  const matches = (x) => {
-    const effSev = (x.llmSeverity || x.baseSeverity || '').toString().toUpperCase();
-    if(sev && effSev !== sev) return false;
-    if(cat && (x.category||'') !== cat) return false;
-    if(onlyNew && x.newFinding !== true) return false;
-    if(reach === 'true' && x.reachable !== true) return false;
-    if(reach === 'false' && x.reachable !== false) return false;
-    if(reach === 'none' && x.reachable != null) return false;
-    if(q){
-      const hay = [x.ruleId,x.ruleName,x.file,x.cwe,x.snippet,x.dataFlow,x.rationale,x.remediation]
-        .filter(v=>v!=null).join(' ').toLowerCase();
-      if(!hay.includes(q)) return false;
+/* ---------- Overview view ---------- */
+function viewOverview() {
+  const proj = activeProject();
+  if (!proj) {
+    return `<div class="page-head"><div><h1>Overview</h1></div></div>
+      <div class="card"><div class="empty">No project selected. Analyze code or pick a project in <button class="link-btn" onclick="navigate('projects')">Projects</button>.</div></div>`;
+  }
+  const rep = state.activeReport;
+  const findings = rep && rep.findings ? rep.findings : [];
+  const top = findings.slice(0, 8);
+  const topRows = top.map((f, i) => `
+    <tr class="issue-row" onclick="openIssue(${i})">
+      <td>${sevBadge(effectiveSev(f))}</td>
+      <td>${typeBadge(f)}</td>
+      <td><b>${esc(f.ruleName)}</b><div class="small muted">${esc(f.ruleId)}${f.newFinding === true ? ' · <span class="badge new-tag">New</span>' : ''}</div></td>
+      <td class="mono">${esc(f.file)}:${f.line}</td>
+      <td>${reachBadge(f)}</td>
+      <td><b>${f.priorityScore}</b></td>
+    </tr>`).join('');
+
+  const gateClass = proj.qualityGateStatus || 'NOT_COMPUTED';
+  const gateText = gateLabel(proj.qualityGateStatus);
+  const threshold = proj.threshold != null ? proj.threshold : 70;
+
+  return `
+    <div class="breadcrumb"><a onclick="navigate('projects')">Projects</a> / ${esc(proj.name)}</div>
+    <div class="page-head">
+      <div>
+        <h1>${esc(proj.name)}</h1>
+        <div class="path">${esc(proj.projectPath)}</div>
+        <div class="subtitle">Last analysis: ${esc(fmtDate(proj.lastAnalysisAt))} · LLM: ${esc(proj.llmProvider || '—')} / ${esc(proj.llmModel || '—')}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" onclick="reanalyzeActive()">Re-analyze</button>
+        <button class="btn primary" onclick="navigate('issues')">View all issues (${proj.totalFindings})</button>
+      </div>
+    </div>
+
+    <div class="overview-grid">
+      <div class="card gate-card ${esc(gateClass)}">
+        <div class="gate-title">Quality Gate</div>
+        <div class="gate-status">${esc(gateText)}</div>
+        <div class="small muted">Condition: no non-false-positive issue with priority score ≥ ${threshold}</div>
+        <div style="margin-top:10px">
+          ${proj.qualityGateStatus === 'FAILED'
+            ? `<span class="badge gate-FAILED">${proj.blockingFindings} blocking issue${proj.blockingFindings === 1 ? '' : 's'}</span>`
+            : proj.qualityGateStatus === 'PASSED' ? '<span class="badge gate-PASSED">0 blocking issues</span>' : ''}
+        </div>
+      </div>
+      <div class="metric-grid">
+        <div class="metric"><div class="label">Files</div><div class="value">${proj.scannedFiles}</div></div>
+        <div class="metric"><div class="label">Issues</div><div class="value">${proj.totalFindings}</div>
+          <div class="sub">${proj.newFindings > 0 ? `+${proj.newFindings} new` : 'no new issues'}</div></div>
+        <div class="metric"><div class="label">Vulnerabilities</div><div class="value">${proj.vulnerabilities}</div></div>
+        <div class="metric"><div class="label">Code Smells</div><div class="value">${proj.codeSmells}</div></div>
+        <div class="metric"><div class="label">Technical Debt</div><div class="value">${esc(fmtDebt(proj.debtMinutes))}</div></div>
+        <div class="metric"><div class="label">Quality Gate</div><div class="value" style="font-size:19px;margin-top:8px">${gateBadge(proj.qualityGateStatus)}</div></div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <h2>Severity distribution</h2>
+        ${sevBar(proj.bySeverity)}
+        ${sevLegend(proj.bySeverity)}
+      </div>
+      <div class="card">
+        <h2>Ratings</h2>
+        <div class="rating-row">
+          ${ratingBadge(proj.securityRating, 'Security rating')}
+          <div><div class="name">Security rating: ${esc(proj.securityRating)}</div>
+          <div class="desc">Worst vulnerability severity (E = critical, A = none)</div></div>
+        </div>
+        <div class="rating-row">
+          ${ratingBadge(proj.maintainabilityRating, 'Maintainability rating')}
+          <div><div class="name">Maintainability rating: ${esc(proj.maintainabilityRating)}</div>
+          <div class="desc">Worst code smell severity (A = clean)</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2>Top issues</h2>
+        <button class="btn small" onclick="navigate('issues')">All issues</button>
+      </div>
+      ${topRows ? `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Severity</th><th>Type</th><th>Rule</th><th>Location</th><th>Data flow</th><th>Priority</th></tr></thead>
+          <tbody>${topRows}</tbody>
+        </table>
+      </div>` : `<div class="empty">${rep ? 'No issues found. Clean analysis.' : 'Issue details are not available.'}</div>`}
+    </div>`;
+}
+
+/* ---------- Issues view ---------- */
+function viewIssues() {
+  const proj = activeProject();
+  if (!proj) {
+    return `<div class="page-head"><div><h1>Issues</h1></div></div>
+      <div class="card"><div class="empty">No project analyzed yet. Go to <button class="link-btn" onclick="navigate('projects')">Projects</button> and run an analysis.</div></div>`;
+  }
+  const f = state.issueFilters;
+  const options = state.projects.map(p =>
+    `<option value="${esc(p.key)}" ${p.key === proj.key ? 'selected' : ''}>${esc(p.name)} — ${esc(p.projectPath)}</option>`).join('');
+  return `
+    <div class="page-head">
+      <div>
+        <h1>Issues</h1>
+        <div class="subtitle">${esc(proj.name)} · ${proj.totalFindings} issue${proj.totalFindings === 1 ? '' : 's'} in the latest analysis</div>
+      </div>
+      <select onchange="selectProject(this.value,'issues')" style="max-width:380px">${options}</select>
+    </div>
+
+    <div class="card">
+      <div class="filters">
+        <input id="issueSearch" type="text" placeholder="Search rule, file, CWE, code..." value="${esc(f.search)}" oninput="setIssueFilter('search', this.value)"/>
+        <select id="issueType" onchange="setIssueFilter('type', this.value)">
+          <option value="">All types</option>
+          <option value="SECURITY" ${f.type === 'SECURITY' ? 'selected' : ''}>Vulnerability</option>
+          <option value="TECH_DEBT" ${f.type === 'TECH_DEBT' ? 'selected' : ''}>Code Smell</option>
+        </select>
+        <select id="issueSeverity" onchange="setIssueFilter('severity', this.value)">
+          <option value="">All severities</option>
+          ${SEV_ORDER.map(s => `<option value="${s}" ${f.severity === s ? 'selected' : ''}>${s}</option>`).join('')}
+        </select>
+        <select id="issueReach" onchange="setIssueFilter('reachability', this.value)">
+          <option value="">Any data-flow status</option>
+          <option value="true" ${f.reachability === 'true' ? 'selected' : ''}>Reachable</option>
+          <option value="false" ${f.reachability === 'false' ? 'selected' : ''}>Not reachable</option>
+          <option value="none" ${f.reachability === 'none' ? 'selected' : ''}>Not tracked</option>
+        </select>
+        <label class="check-label"><input type="checkbox" id="issueNewOnly" ${f.newOnly ? 'checked' : ''} onchange="setIssueFilter('newOnly', this.checked)"/> New only</label>
+        <button class="btn small" onclick="resetIssueFilters()">Reset</button>
+        <span id="issuesCount" class="count"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Severity</th><th>Type</th><th>Rule</th><th>Location</th><th>CWE</th><th>Data flow</th><th>Priority</th><th>New</th>
+          </tr></thead>
+          <tbody id="issuesBody"></tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+function filteredIssues() {
+  const rep = state.activeReport;
+  const findings = rep && rep.findings ? rep.findings : [];
+  const f = state.issueFilters;
+  const q = (f.search || '').trim().toLowerCase();
+  const out = [];
+  findings.forEach((x, idx) => {
+    const sev = effectiveSev(x);
+    if (f.type && x.category !== f.type) return;
+    if (f.severity && sev !== f.severity) return;
+    if (f.reachability === 'true' && x.reachable !== true) return;
+    if (f.reachability === 'false' && x.reachable !== false) return;
+    if (f.reachability === 'none' && x.reachable != null) return;
+    if (f.newOnly && x.newFinding !== true) return;
+    if (q) {
+      const hay = [x.ruleId, x.ruleName, x.file, x.cwe, x.snippet, x.dataFlow, x.rationale, x.remediation, findingType(x)]
+        .filter(v => v != null).join(' ').toLowerCase();
+      if (!hay.includes(q)) return;
+    }
+    out.push({ x, idx });
+  });
+  return out;
+}
+
+function renderIssueTable() {
+  const tbody = document.getElementById('issuesBody');
+  if (!tbody) return;
+  const findings = state.activeReport && state.activeReport.findings ? state.activeReport.findings : [];
+  const filtered = filteredIssues();
+  document.getElementById('issuesCount').textContent = filtered.length === findings.length
+    ? `${findings.length} issue${findings.length === 1 ? '' : 's'}`
+    : `Showing ${filtered.length} of ${findings.length}`;
+  tbody.innerHTML = filtered.length ? filtered.map(({ x, idx }) => `
+    <tr class="issue-row" onclick="openIssue(${idx})">
+      <td>${sevBadge(effectiveSev(x))}</td>
+      <td>${typeBadge(x)}</td>
+      <td><b>${esc(x.ruleName)}</b><div class="small muted">${esc(x.ruleId)}</div></td>
+      <td class="mono">${esc(x.file)}:${x.line}</td>
+      <td class="mono">${esc(x.cwe || '—')}</td>
+      <td>${reachBadge(x)}</td>
+      <td><b>${x.priorityScore}</b></td>
+      <td>${x.newFinding === true ? '<span class="badge new-tag">New</span>' : x.newFinding === false ? '<span class="muted small">Existing</span>' : '<span class="muted small">—</span>'}</td>
+    </tr>`).join('') : `<tr><td colspan="8" class="empty">No issues match the current filters.</td></tr>`;
+}
+
+function setIssueFilter(key, value) {
+  state.issueFilters[key] = value;
+  renderIssueTable();
+}
+function resetIssueFilters() {
+  state.issueFilters = { search: '', type: '', severity: '', reachability: '', newOnly: false };
+  const ids = { issueSearch: '', issueType: '', issueSeverity: '', issueReach: '' };
+  Object.entries(ids).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
+  const cb = document.getElementById('issueNewOnly'); if (cb) cb.checked = false;
+  renderIssueTable();
+}
+
+/* ---------- Issue detail drawer ---------- */
+function openIssue(idx) {
+  const rep = state.activeReport;
+  if (!rep || !rep.findings || !rep.findings[idx]) return;
+  const f = rep.findings[idx];
+  const sev = effectiveSev(f);
+  const type = findingType(f);
+  const total = rep.findings.length;
+  const rationale = f.rationale || '';
+  const remediation = f.remediation || '';
+
+  document.getElementById('drawer').innerHTML = `
+    <div class="drawer-backdrop" onclick="if(event.target===this) closeDrawer()">
+      <aside class="drawer" role="dialog" aria-label="Issue details">
+        <div class="drawer-head">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            ${sevBadge(sev)} <span class="badge ${typeClass(type)}">${esc(type)}</span>
+            <span class="badge taint-none">${esc(f.ruleId)}</span>
+            ${f.falsePositive ? '<span class="badge gate-FAILED">False positive</span>' : ''}
+          </div>
+          <button class="drawer-close" onclick="closeDrawer()" title="Close">✕</button>
+        </div>
+        <h2>${esc(f.ruleName)}</h2>
+        <div class="mono muted">${esc(f.file)}:${f.line}</div>
+        ${f.falsePositive ? '<div class="fp-warning">The LLM marked this issue as a false positive; its score is reduced by 10x.</div>' : ''}
+
+        <div class="detail-grid">
+          <div><div class="dt">Priority score</div><div class="dd"><b>${f.priorityScore}</b> · rank ${f.rank} of ${total}</div></div>
+          <div><div class="dt">CWE</div><div class="dd mono">${esc(f.cwe || '—')}</div></div>
+          <div><div class="dt">Base severity</div><div class="dd">${esc(f.baseSeverity || '—')}</div></div>
+          <div><div class="dt">LLM severity</div><div class="dd">${esc(f.llmSeverity || f.baseSeverity || '—')}</div></div>
+          <div><div class="dt">Exploitability / Confidence</div><div class="dd">${f.exploitability == null ? '—' : f.exploitability} / ${f.confidence == null ? '—' : f.confidence}</div></div>
+          <div><div class="dt">New in this run</div><div class="dd">${f.newFinding === true ? 'Yes' : f.newFinding === false ? 'No (existing)' : 'Not compared'}</div></div>
+          <div class="detail-wide"><div class="dt">Data flow (taint)</div>
+            <div class="dd">${reachBadge(f)} ${esc(reachText(f))}${f.dataFlow ? `<div class="mono" style="margin-top:4px">${esc(f.dataFlow)}</div>` : ''}</div></div>
+        </div>
+
+        <div class="detail-block">
+          <div class="dt">Code</div>
+          <pre class="code-box">${esc(f.snippet || '—')}</pre>
+        </div>
+        ${rationale ? `<div class="detail-block"><div class="dt">Rationale</div><div class="note-box">${esc(rationale)}</div></div>` : ''}
+        ${remediation ? `<div class="detail-block"><div class="dt">Recommendation</div><div class="note-box remediation">${esc(remediation)}</div></div>` : ''}
+        <div class="detail-block small muted">Assessed by ${esc(rep.llmProvider || '—')} / ${esc(rep.llmModel || '—')} · analysis finished ${esc(fmtDate(rep.finishedAt))}</div>
+      </aside>
+    </div>`;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeDrawer() {
+  const d = document.getElementById('drawer');
+  if (d) d.innerHTML = '';
+  document.body.style.overflow = '';
+}
+
+/* ---------- Rules view ---------- */
+function viewRules() {
+  const sec = state.rules.filter(r => r.category === 'SECURITY').length;
+  const debt = state.rules.filter(r => r.category === 'TECH_DEBT').length;
+  return `
+    <div class="page-head">
+      <div>
+        <h1>Rules</h1>
+        <div class="subtitle">${state.rules.length} built-in rules: ${sec} security (Vulnerability) and ${debt} maintainability (Code Smell)</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="filters">
+        <input id="ruleSearch" type="text" placeholder="Search by rule id, name or CWE..." value="${esc(state.ruleFilters.search)}" oninput="setRuleFilter('search', this.value)"/>
+        <select id="ruleType" onchange="setRuleFilter('type', this.value)">
+          <option value="">All types</option>
+          <option value="SECURITY" ${state.ruleFilters.type === 'SECURITY' ? 'selected' : ''}>Vulnerability</option>
+          <option value="TECH_DEBT" ${state.ruleFilters.type === 'TECH_DEBT' ? 'selected' : ''}>Code Smell</option>
+        </select>
+        <span id="rulesCount" class="count"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="rules-table">
+          <thead><tr><th>Rule</th><th>Name</th><th>Type</th><th>Severity</th><th>CWE</th></tr></thead>
+          <tbody id="rulesBody"></tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+function renderRulesTable() {
+  const tbody = document.getElementById('rulesBody');
+  if (!tbody) return;
+  const q = (state.ruleFilters.search || '').trim().toLowerCase();
+  const type = state.ruleFilters.type;
+  const rows = state.rules.filter(r => {
+    if (type && r.category !== type) return false;
+    if (q) {
+      const hay = [r.id, r.name, r.cwe, r.severity, r.category].filter(v => v != null).join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
     }
     return true;
-  };
-  const shown = [];
-  f.forEach((x,i)=>{ if(matches(x)) shown.push(findingRow(x,i)); });
-  const tbody = document.getElementById('rows');
-  if(tbody) tbody.innerHTML = shown.join('') || '<tr><td colspan="6" class="empty">Нет находок по фильтру.</td></tr>';
-  const cnt = document.getElementById('fCount');
-  if(cnt) cnt.textContent = shown.length === f.length ? `всего: ${f.length}` : `показано ${shown.length} из ${f.length}`;
+  });
+  document.getElementById('rulesCount').textContent = `Showing ${rows.length} of ${state.rules.length} rules`;
+  tbody.innerHTML = rows.length ? rows.map(r => `
+    <tr>
+      <td class="mono"><b>${esc(r.id)}</b></td>
+      <td>${esc(r.name)}</td>
+      <td><span class="badge ${typeClass(findingType(r))}">${esc(findingType(r))}</span></td>
+      <td>${sevBadge(String(r.severity || 'INFO').toUpperCase())}</td>
+      <td class="mono">${esc(r.cwe || '—')}</td>
+    </tr>`).join('') : `<tr><td colspan="5" class="empty">No rules match the current filters.</td></tr>`;
+}
+function setRuleFilter(key, value) { state.ruleFilters[key] = value; renderRulesTable(); }
+
+/* ---------- Quality Gate view ---------- */
+function viewGate() {
+  const qg = state.qualityGate || { threshold: 70, condition: 'Any non-false-positive issue with priority score >= threshold fails the gate', projects: [] };
+  const threshold = qg.threshold != null ? qg.threshold : 70;
+  const rows = (qg.projects || []).map(g => {
+    const p = state.projects.find(x => x.key === g.projectKey);
+    return `
+      <tr>
+        <td><button class="link-btn" onclick="selectProject('${esc(g.projectKey)}','overview')">${esc(g.name || (p && p.name) || '—')}</button>
+          ${p ? `<div class="path">${esc(p.projectPath)}</div>` : ''}</td>
+        <td>${gateBadge(g.status)}</td>
+        <td>${g.blockingFindings} issue${g.blockingFindings === 1 ? '' : 's'} ≥ ${esc(g.threshold != null ? g.threshold : threshold)}</td>
+        <td class="small">${esc(fmtDate(g.lastAnalysisAt))}</td>
+        <td style="white-space:nowrap">
+          <button class="btn small" onclick="selectProject('${esc(g.projectKey)}','issues')">View issues</button>
+        </td>
+      </tr>`;
+  }).join('');
+
+  return `
+    <div class="page-head">
+      <div>
+        <h1>Quality Gate</h1>
+        <div class="subtitle">One built-in gate applied to every project on each analysis</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Gate condition</h2>
+      <div class="detail-grid" style="margin-top:4px">
+        <div><div class="dt">Threshold</div><div class="dd" style="font-size:22px;font-weight:700">${esc(threshold)}</div>
+          <div class="small muted">priorityScore (0–100)</div></div>
+        <div><div class="dt">Rule</div><div class="dd">${esc(qg.condition || 'Any non-false-positive issue with priority score >= threshold fails the gate')}</div></div>
+      </div>
+      <div class="note-box">
+        <b>Status: Failed</b> when at least one issue is not a false positive and has a priority score
+        greater than or equal to the threshold; otherwise <b>Passed</b>. The same threshold is used by the
+        CLI security gate (<code>--sast.gate.max-score</code> / <code>SAST_GATE_MAX_SCORE</code>) and CI.
+      </div>
+    </div>
+
+    <div class="card" style="padding:0">
+      <div class="section-head" style="padding:16px 18px 0;margin-bottom:6px">
+        <h2>Projects</h2>
+        <span class="muted small">${(qg.projects || []).length} project${(qg.projects || []).length === 1 ? '' : 's'}</span>
+      </div>
+      ${rows ? `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Project</th><th>Gate status</th><th>Blocking issues</th><th>Last analysis</th><th></th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>` : `<div class="empty">No projects analyzed yet. <button class="link-btn" onclick="navigate('projects')">Analyze a project</button></div>`}
+    </div>`;
 }
 
-function findingRow(x, i){
-  const sev = x.llmSeverity || x.baseSeverity;
-  const fp = x.falsePositive ? ' fp' : '';
-  const row = `
-    <tr class="frow${fp}" onclick="toggle(${i})">
-      <td>${x.rank}</td>
-      <td><span class="badge" style="background:${SEV[sev].c}">${sev}</span>${x.falsePositive?' <span class="pill">ложное</span>':''}</td>
-      <td class="score">${x.priorityScore}</td>
-      <td>${esc(x.ruleName)}${x.newFinding===true?' <span class="pill new">новое</span>':''}${reachBadge(x)}</td>
-      <td class="mono">${esc(x.file)}:${x.line}</td>
-      <td class="mono">${esc(x.cwe||'—')}</td>
-    </tr>
-    <tr class="detail" id="d${i}" style="display:none"><td colspan="6">
-      <div class="label">Код</div>
-      <div class="code">${esc(x.snippet)}</div>
-      ${x.reachable!=null?`<div class="label">Анализ потоков данных (taint)</div><div>${x.reachable?'<span class="pill reach">достижимо из пользовательского ввода</span>':'<span class="pill noreach">пользовательский ввод не прослеживается</span>'}${x.dataFlow?' <span class="mono">'+esc(x.dataFlow)+'</span>':''}</div>`:''}
-      <div class="label">Эксплуатируемость / Уверенность</div>
-      <div>${x.exploitability==null?'—':x.exploitability} / ${x.confidence==null?'—':x.confidence}</div>
-      ${x.rationale?`<div class="label">Обоснование</div><div>${esc(x.rationale)}</div>`:''}
-      ${x.remediation?`<div class="label">Рекомендация</div><div>${esc(x.remediation)}</div>`:''}
-    </td></tr>`;
-  return row;
-}
+/* ---------- boot ---------- */
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
 
-function reachBadge(x){
-  if(x.reachable===true) return ' <span class="pill reach">достижимо</span>';
-  if(x.reachable===false) return ' <span class="pill noreach">не достижимо</span>';
-  return '';
-}
-
-function toggle(i){
-  const d = document.getElementById('d'+i);
-  d.style.display = d.style.display==='none' ? '' : 'none';
-}
-
-async function submit(url, body){
-  setBusy(true);
-  const r = await j(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: body?JSON.stringify(body):undefined });
-  setBusy(false);
-  if(!r.ok){ alert(r.body.error || ('Ошибка '+r.status)); return; }
-  activeRun = r.body.runId;
-  await loadRuns();
-  openRun(r.body.runId);
-}
-
-function analyzePath(){
-  const p = document.getElementById('path').value.trim();
-  if(!p){ alert('Укажите путь к проекту или URL GitHub-репозитория.'); return; }
-  const isRepo = /^(https?:\/\/|git@)/i.test(p) || /^github\.com\//i.test(p);
-  submit('/api/analyze', isRepo ? { url: p } : { path: p });
-}
-function analyzeSample(){ submit('/api/analyze/sample', null); }
-function analyzeAdvanced(){ submit('/api/analyze/sample?variant=advanced', null); }
-
-function setBusy(b){
-  document.getElementById('btnAnalyze').disabled = b;
-  document.getElementById('btnSample').disabled = b;
-  document.getElementById('btnAdvanced').disabled = b;
-}
-
-loadRuns();
+(async function boot() {
+  await refreshAll();
+  render();
+})();
 </script>
 </body>
 </html>

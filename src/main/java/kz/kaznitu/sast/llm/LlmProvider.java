@@ -22,7 +22,7 @@ import java.util.Optional;
  */
 public enum LlmProvider {
 
-    MOCK("mock", "Автономная эвристика (без сети)",
+    MOCK("mock", "Offline heuristics (no network)",
             null, "heuristic-rules", null, false),
 
     ANTHROPIC("anthropic", "Anthropic Claude",
@@ -40,22 +40,22 @@ public enum LlmProvider {
     GROQ("groq", "Groq",
             "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_API_KEY", true),
 
-    GEMINI("gemini", "Google Gemini (OpenAI-совместимый API)",
+    GEMINI("gemini", "Google Gemini (OpenAI-compatible API)",
             "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", "GEMINI_API_KEY", true),
 
     MISTRAL("mistral", "Mistral AI",
             "https://api.mistral.ai/v1", "mistral-small-latest", "MISTRAL_API_KEY", true),
 
-    OLLAMA("ollama", "Ollama (локально)",
+    OLLAMA("ollama", "Ollama (local)",
             "http://localhost:11434/v1", "llama3.1", null, false),
 
-    LMSTUDIO("lmstudio", "LM Studio (локально)",
+    LMSTUDIO("lmstudio", "LM Studio (local)",
             "http://localhost:1234/v1", "local-model", null, false),
 
-    VLLM("vllm", "vLLM (локально)",
+    VLLM("vllm", "vLLM (local)",
             "http://localhost:8000/v1", "default", null, false),
 
-    OPENAI_COMPATIBLE("openai-compatible", "Любой OpenAI-совместимый API",
+    OPENAI_COMPATIBLE("openai-compatible", "Any OpenAI-compatible API",
             null, "", "SAST_LLM_API_KEY", false);
 
     private final String id;

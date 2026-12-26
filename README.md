@@ -49,12 +49,13 @@ Spring Boot-приложение к исследовательскому про�
 .\mvnw.cmd spring-boot:run
 ```
 
-Откройте **веб-панель**: <http://localhost:8080>. В поле пути можно ввести как локальный
-путь к проекту, так и **URL GitHub-репозитория** (`https://github.com/owner/repo`).
-В панели доступны кнопки «Анализировать путь / репозиторий», «Анализировать пример»
-(базовый пример, 21 находка) и «Анализировать расширенный пример»
-(`samples/vulnerable-advanced`, новые правила), а также фильтры отчёта по тексту,
-серьёзности, категории и достижимости.
+Откройте **веб-панель**: <http://localhost:8080>. Интерфейс — **на английском языке,
+в стиле SonarQube**: разделы **Projects** (портфель проектов с Quality Gate, метриками,
+рейтингами и техдолгом), **Overview** (дашборд проекта), **Issues** (просмотрщик замечаний
+с фильтрами и деталями), **Rules** (24 правила) и **Quality Gate** (условие и статусы).
+В поле анализа можно ввести локальный путь или **URL GitHub-репозитория**
+(`https://github.com/owner/repo`); есть кнопки **Run sample** (базовый пример, 21 находка)
+и **Run advanced sample** (`samples/vulnerable-advanced`, новые правила).
 
 ### Анализ GitHub-репозиториев по URL
 
@@ -219,6 +220,8 @@ push/PR собирает образ и запускает gate в контейн
 | GET  | `/api/runs/{id}/status` | статус (QUEUED/RUNNING/DONE/FAILED) для опроса |
 | GET  | `/api/rules` | каталог правил обнаружения (id, название, категория, CWE, серьёзность) |
 | GET  | `/api/llm/providers` | активный LLM-провайдер и список поддерживаемых провайдеров |
+| GET  | `/api/projects` | SonarQube-подобный портфель: последний прогон каждого проекта, метрики, рейтинги A–E, техдолг, Quality Gate |
+| GET  | `/api/quality-gate` | порог, условие и статус Quality Gate по всем проектам |
 
 Пример:
 
@@ -265,9 +268,9 @@ JDBC URL `jdbc:h2:file:./data/sastdb`, пользователь `sa`.
 | Приоритизация | `prioritization/PrioritizationService` | балл = 0.45·серьёзность + 0.35·эксплуатируемость + 0.20·уверенность; ложные срабатывания ×0.1 |
 | Задачи | `core/AnalysisJobRunner` (`@Async`), `core/AnalysisService` | асинхронный прогон: скан → LLM батчами → приоритизация (локальный каталог или GitHub-репозиторий) |
 | Репозитории | `repo/GitHubRepoFetcher` | разбор GitHub-ссылки, загрузка zip-архива (API/токен), безопасная распаковка во временный каталог |
-| Хранение | `persistence/ScanRun`, `persistence/FindingEntity`, `core/RunService` | отчёты в H2 через JPA, baseline/diff с предыдущим прогоном |
+| Хранение | `persistence/ScanRun`, `persistence/FindingEntity`, `core/RunService` | отчёты в H2 через JPA, baseline/diff с предыдущим прогоном, агрегация метрик проектов и рейтингов |
 | Контекст | `core/CodeContextReader` | соседние строки файла вокруг находки для промпта LLM |
-| API / UI | `api/AnalysisController`, `api/MetaController`, `api/ApiKeyFilter`, `static/index.html` | REST + опциональный API-ключ + веб-панель с фильтрами |
+| API / UI | `api/AnalysisController`, `api/MetaController`, `api/ProjectController`, `api/ApiKeyFilter`, `static/index.html` | REST + опциональный API-ключ + англоязычный SonarQube-подобный интерфейс |
 
 ## Каталог правил (24)
 
@@ -331,7 +334,7 @@ SpEL, LDAP, XSS) `TaintEngine` отслеживает, доходит ли до 
 
 ## Тесты
 
-`./mvnw test` — **78 автоматизированных тестов** в 15 классах JUnit 5, все проходят:
+`./mvnw test` — **80 автоматизированных тестов** в 16 классах JUnit 5, все проходят:
 
 - `PrioritizationServiceTest` (6) — формула балла, taint, ложные срабатывания, ранги;
 - `MockLlmAnalyzerTest` (5) — эвристические оценки mock-режима;
@@ -342,6 +345,7 @@ SpEL, LDAP, XSS) `TaintEngine` отслеживает, доходит ли до 
 - `OpenAiCompatibleLlmAnalyzerTest` (4) — запрос `chat/completions`, разбор ответа, повтор при 5xx, 4xx;
 - `LlmConfigTest` (9) — выбор провайдера (auto/mock/openai/anthropic/ollama/openai-compatible), фолбэки;
 - `MetaControllerTest` (2) — `/api/rules` и `/api/llm/providers`;
+- `ProjectSummaryTest` (2) — агрегация проектов: метрики, рейтинги A–E, техдолг, Quality Gate, `/api/projects` и `/api/quality-gate`;
 - `GitHubRepoFetcherTest` (9) — разбор GitHub-ссылок (ветка/подкаталог/`git@`), zip-slip,
   лимиты распаковки, загрузка через локальный HTTP-сервер (web/API-режимы, редиректы, 404);
 - `AnalysisControllerTest` (11) — `POST /api/analyze` (path/url/ветка/ошибки/403 при запрете

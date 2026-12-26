@@ -84,8 +84,8 @@ public class GateRunner implements ApplicationRunner {
         }
         boolean repoMode = !isBlank(repoUrl);
         if (!repoMode && isBlank(path)) {
-            System.err.println("Не указан путь или репозиторий. Пример: --path=/scan "
-                    + "или --repo=https://github.com/owner/repo");
+            System.err.println("No path or repository specified. Example: --path=/scan "
+                    + "or --repo=https://github.com/owner/repo");
             return 2;
         }
 
@@ -100,13 +100,13 @@ public class GateRunner implements ApplicationRunner {
                     target = repoFetcher.fetch(ref.canonicalUrl(), tempDir);
                     display = ref.canonicalUrl();
                 } catch (IllegalArgumentException | IOException e) {
-                    System.err.println("Не удалось загрузить репозиторий: " + e.getMessage());
+                    System.err.println("Failed to download repository: " + e.getMessage());
                     return 2;
                 }
             } else {
                 target = Paths.get(path);
                 if (!Files.isDirectory(target)) {
-                    System.err.println("Путь не найден или не является каталогом: " + target.toAbsolutePath());
+                    System.err.println("Path not found or is not a directory: " + target.toAbsolutePath());
                     return 2;
                 }
                 display = target.toString();
@@ -118,12 +118,12 @@ public class GateRunner implements ApplicationRunner {
 
             if (reportFile != null && !reportFile.isBlank()) {
                 mapper.writerWithDefaultPrettyPrinter().writeValue(new File(reportFile), report);
-                System.out.println("JSON-отчёт: " + reportFile);
+                System.out.println("JSON report: " + reportFile);
             }
-            // SARIF пишем ДО вычисления кода выхода, чтобы файл был и при проваленных воротах.
+            // SARIF is written BEFORE computing the exit code so the file exists even when the gate fails.
             if (sarifFile != null && !sarifFile.isBlank()) {
                 sarifWriter.write(report, uriPrefix, sarifFile);
-                System.out.println("SARIF-отчёт: " + sarifFile);
+                System.out.println("SARIF report: " + sarifFile);
             }
 
             long violations = report.getFindings().stream()
@@ -133,10 +133,10 @@ public class GateRunner implements ApplicationRunner {
 
             System.out.println();
             if (violations > 0) {
-                System.out.printf("SAST GATE: ПРОВАЛЕН — %d находок с приоритетом >= %.0f%n", violations, maxScore);
+                System.out.printf("SAST GATE: FAILED - %d findings with priority >= %.0f%n", violations, maxScore);
                 return 1;
             } else {
-                System.out.printf("SAST GATE: ПРОЙДЕН — находок с приоритетом >= %.0f нет%n", maxScore);
+                System.out.printf("SAST GATE: PASSED - no findings with priority >= %.0f%n", maxScore);
                 return 0;
             }
         } finally {
@@ -146,13 +146,13 @@ public class GateRunner implements ApplicationRunner {
 
     private void printReport(AnalysisReport report) {
         System.out.println("====================================================================");
-        System.out.println(" SAST-LLM — security gate");
+        System.out.println(" SAST-LLM - security gate");
         System.out.println("====================================================================");
-        System.out.printf(" Путь:       %s%n", report.getProjectPath());
-        System.out.printf(" Файлов:     %d%n", report.getScannedFiles());
-        System.out.printf(" LLM:        %s / %s%n", report.getLlmProvider(), report.getLlmModel());
-        System.out.printf(" Находок:    %d   по серьёзности: %s%n", report.getTotalFindings(), report.getBySeverity());
-        System.out.printf(" Порог gate: priorityScore >= %.0f%n", maxScore);
+        System.out.printf(" Path:        %s%n", report.getProjectPath());
+        System.out.printf(" Files:       %d%n", report.getScannedFiles());
+        System.out.printf(" LLM:         %s / %s%n", report.getLlmProvider(), report.getLlmModel());
+        System.out.printf(" Findings:    %d   by severity: %s%n", report.getTotalFindings(), report.getBySeverity());
+        System.out.printf(" Gate threshold: priorityScore >= %.0f%n", maxScore);
         System.out.println("--------------------------------------------------------------------");
         System.out.printf(" %-4s %-9s %-6s %-9s %-28s %s%n", "#", "SEV", "SCORE", "REACH", "RULE", "FILE:LINE");
         List<Finding> findings = report.getFindings();
@@ -166,7 +166,7 @@ public class GateRunner implements ApplicationRunner {
                     truncate(rule, 28), f.getFile(), f.getLine());
         }
         if (findings.size() > limit) {
-            System.out.printf(" … ещё %d находок%n", findings.size() - limit);
+            System.out.printf(" ... %d more findings%n", findings.size() - limit);
         }
         System.out.println("--------------------------------------------------------------------");
     }

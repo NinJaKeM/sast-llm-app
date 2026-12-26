@@ -127,7 +127,7 @@ class AnalysisControllerTest {
         ResponseEntity<?> res = controller(false).analyze(request(dir.toString(), null));
 
         assertEquals(403, res.getStatusCode().value());
-        assertTrue(String.valueOf(res.getBody()).contains("отключён"));
+        assertTrue(String.valueOf(res.getBody()).contains("disabled"));
         verifyNoInteractions(runService, jobRunner);
     }
 

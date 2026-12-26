@@ -618,16 +618,16 @@ public class AstJavaScanner {
 
     private String sinkLabel(String ruleId) {
         return switch (ruleId) {
-            case "SAST-001" -> "SQL-запрос";
-            case "SAST-006" -> "вызов команды ОС";
-            case "SAST-007" -> "десериализация";
-            case "SAST-011" -> "файловый путь";
-            case "SAST-012" -> "HTTP-запрос / URL (SSRF)";
-            case "SAST-013" -> "редирект";
-            case "SAST-014" -> "вычисление SpEL-выражения";
-            case "SAST-017" -> "LDAP-запрос";
-            case "SAST-018" -> "запись в HTTP-ответ (XSS)";
-            default -> "сток";
+            case "SAST-001" -> "SQL query";
+            case "SAST-006" -> "OS command execution";
+            case "SAST-007" -> "deserialization";
+            case "SAST-011" -> "file path";
+            case "SAST-012" -> "HTTP request / URL (SSRF)";
+            case "SAST-013" -> "redirect";
+            case "SAST-014" -> "SpEL expression evaluation";
+            case "SAST-017" -> "LDAP query";
+            case "SAST-018" -> "HTTP response write (XSS)";
+            default -> "sink";
         };
     }
 

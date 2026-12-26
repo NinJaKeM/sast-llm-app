@@ -114,7 +114,7 @@ public class GitHubRepoFetcher {
     /** Проверяет и разбирает ссылку на GitHub-репозиторий. */
     public RepoRef parse(String raw) {
         if (raw == null || raw.isBlank()) {
-            throw new IllegalArgumentException("Не указан URL репозитория.");
+            throw new IllegalArgumentException("Repository URL is not specified.");
         }
         String s = raw.trim();
         if (s.startsWith("git@github.com:")) {
@@ -124,7 +124,7 @@ public class GitHubRepoFetcher {
                 s = "https://" + s;
             } else {
                 throw new IllegalArgumentException(
-                        "Ожидается ссылка на GitHub вида https://github.com/owner/repo");
+                        "Expected a GitHub URL like https://github.com/owner/repo");
             }
         }
 
@@ -132,14 +132,14 @@ public class GitHubRepoFetcher {
         try {
             uri = URI.create(s);
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Некорректный URL: " + raw);
+            throw new IllegalArgumentException("Invalid URL: " + raw);
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
         boolean supportedHost = host.equals("github.com") || host.equals("www.github.com");
         if (!(scheme.equals("https") || scheme.equals("http")) || !supportedHost) {
             throw new IllegalArgumentException(
-                    "Поддерживаются только ссылки на GitHub (github.com), получено: "
+                    "Only GitHub URLs (github.com) are supported, got: "
                             + (host.isBlank() ? raw : host));
         }
 
@@ -151,7 +151,7 @@ public class GitHubRepoFetcher {
             }
         }
         if (parts.size() < 2) {
-            throw new IllegalArgumentException("В ссылке нет owner/repo: " + raw);
+            throw new IllegalArgumentException("URL does not contain owner/repo: " + raw);
         }
         String owner = parts.get(0);
         String repo = parts.get(1);
@@ -159,7 +159,7 @@ public class GitHubRepoFetcher {
             repo = repo.substring(0, repo.length() - 4);
         }
         if (!validName(owner) || !validName(repo)) {
-            throw new IllegalArgumentException("Некорректное имя владельца или репозитория в URL: " + raw);
+            throw new IllegalArgumentException("Invalid owner or repository name in URL: " + raw);
         }
 
         String ref = null;
@@ -168,13 +168,13 @@ public class GitHubRepoFetcher {
             ref = parts.get(3);
             if (!REF.matcher(ref).matches() || ref.equals(".") || ref.equals("..")) {
                 throw new IllegalArgumentException(
-                        "Некорректная ветка/тег в URL (допустимы буквы, цифры, '.', '_', '-'): " + ref);
+                        "Invalid branch/tag in URL (letters, digits, '.', '_', '-' allowed): " + ref);
             }
             if (parts.size() > 4) {
                 List<String> sub = parts.subList(4, parts.size());
                 for (String seg : sub) {
                     if (seg.equals("..") || seg.equals(".")) {
-                        throw new IllegalArgumentException("Некорректный путь внутри репозитория: " + raw);
+                        throw new IllegalArgumentException("Invalid path inside repository: " + raw);
                     }
                 }
                 subdir = String.join("/", sub);
@@ -213,11 +213,11 @@ public class GitHubRepoFetcher {
         if (ref.subdir() != null && !ref.subdir().isBlank()) {
             Path sub = extracted.resolve(ref.subdir()).normalize();
             if (!sub.startsWith(extracted)) {
-                throw new IllegalArgumentException("Некорректный путь внутри репозитория: " + ref.subdir());
+                throw new IllegalArgumentException("Invalid path inside repository: " + ref.subdir());
             }
             if (!Files.isDirectory(sub)) {
                 throw new IllegalArgumentException(
-                        "Каталог '" + ref.subdir() + "' не найден в репозитории " + ref.fullName());
+                        "Directory '" + ref.subdir() + "' was not found in repository " + ref.fullName());
             }
             root = sub;
         }
@@ -253,19 +253,19 @@ public class GitHubRepoFetcher {
                     text = new String(body.readNBytes(3000), StandardCharsets.UTF_8);
                 }
                 String hint = switch (status) {
-                    case 404 -> "репозиторий, ветка или путь не найдены (для приватного репозитория задайте GITHUB_TOKEN)";
-                    case 401, 403 -> "доступ запрещён (проверьте GITHUB_TOKEN и права на репозиторий)";
-                    case 429 -> "превышен лимит запросов к GitHub, повторите позже";
-                    default -> "GitHub вернул HTTP " + status;
+                    case 404 -> "repository, branch or path not found (set GITHUB_TOKEN for a private repository)";
+                    case 401, 403 -> "access denied (check GITHUB_TOKEN and repository permissions)";
+                    case 429 -> "GitHub rate limit exceeded, try again later";
+                    default -> "GitHub returned HTTP " + status;
                 };
-                throw new IOException("Не удалось скачать репозиторий " + ref.fullName() + ": " + hint
+                throw new IOException("Failed to download repository " + ref.fullName() + ": " + hint
                         + (text.isBlank() ? "" : " (" + truncate(text, 200) + ")"));
             }
             if (body == null) {
-                throw new IOException("Пустой ответ GitHub при скачивании " + ref.fullName());
+                throw new IOException("Empty GitHub response while downloading " + ref.fullName());
             }
             copyLimited(body, zipFile, maxArchiveBytes,
-                    "Архив репозитория больше допустимого размера (" + maxArchiveBytes + " байт)");
+                    "Repository archive exceeds the size limit (" + maxArchiveBytes + " bytes)");
         }
     }
 
@@ -289,13 +289,13 @@ public class GitHubRepoFetcher {
                 response.body().close();
             }
             if (location == null) {
-                throw new IOException("GitHub вернул редирект без заголовка Location");
+                throw new IOException("GitHub returned a redirect without Location header");
             }
             // На codeload (signed URL) токен передавать не нужно; убираем Authorization.
             currentHeaders.remove("Authorization");
             uri = uri.resolve(location);
         }
-        throw new IOException("Слишком много редиректов при скачивании архива GitHub");
+        throw new IOException("Too many redirects while downloading the GitHub archive");
     }
 
     private static void copyLimited(InputStream in, Path dest, long maxBytes, String errorMessage)
@@ -339,7 +339,7 @@ public class GitHubRepoFetcher {
                 // Явно отвергаем любые попытки выйти за пределы каталога распаковки.
                 for (String seg : name.split("/")) {
                     if (seg.equals("..")) {
-                        throw new IOException("Недопустимый путь в архиве (zip slip): " + name);
+                        throw new IOException("Invalid path in archive (zip slip): " + name);
                     }
                 }
                 if (rootPrefix == null) {
@@ -356,13 +356,13 @@ public class GitHubRepoFetcher {
                 }
                 Path target = dest.resolve(rel).normalize();
                 if (!target.startsWith(dest)) {
-                    throw new IOException("Недопустимый путь в архиве (zip slip): " + name);
+                    throw new IOException("Invalid path in archive (zip slip): " + name);
                 }
                 if (entry.isDirectory()) {
                     Files.createDirectories(target);
                 } else {
                     if (++fileCount > maxFiles) {
-                        throw new IOException("В архиве слишком много файлов (> " + maxFiles + ")");
+                        throw new IOException("Archive contains too many files (> " + maxFiles + ")");
                     }
                     if (target.getParent() != null) {
                         Files.createDirectories(target.getParent());
@@ -372,8 +372,8 @@ public class GitHubRepoFetcher {
                         while ((n = zis.read(buf)) != -1) {
                             totalBytes += n;
                             if (totalBytes > maxExtractBytes) {
-                                throw new IOException("Распакованный репозиторий больше допустимого размера ("
-                                        + maxExtractBytes + " байт)");
+                                throw new IOException("Extracted repository exceeds the size limit ("
+                                        + maxExtractBytes + " bytes)");
                             }
                             out.write(buf, 0, n);
                         }

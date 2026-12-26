@@ -167,7 +167,7 @@ public class TaintEngine {
         for (Parameter p : m.getParameters()) {
             String src = webSource(p, handler);
             if (src == null && taintedParams.contains(mk + "#" + idx)) {
-                src = "параметр " + p.getNameAsString() + " (через вызов, межпроцедурно)";
+                src = "parameter " + p.getNameAsString() + " (via call, interprocedural)";
             }
             if (src != null) {
                 tainted.add(p.getNameAsString());
@@ -227,7 +227,7 @@ public class TaintEngine {
         }
         if (e.isNameExpr()) {
             String n = e.asNameExpr().getNameAsString();
-            return ctx.vars.contains(n) ? ctx.root.getOrDefault(n, "пользовательский ввод") : null;
+            return ctx.vars.contains(n) ? ctx.root.getOrDefault(n, "user input") : null;
         }
         if (e.isStringLiteralExpr()) {
             return null;
@@ -313,7 +313,7 @@ public class TaintEngine {
     private String webSource(Parameter p, boolean handler) {
         for (var ann : p.getAnnotations()) {
             if (WEB_BINDING.contains(ann.getNameAsString())) {
-                return "параметр " + p.getNameAsString() + " (@" + ann.getNameAsString() + ")";
+                return "parameter " + p.getNameAsString() + " (@" + ann.getNameAsString() + ")";
             }
         }
         // Необёрнутый простой параметр (или MultipartFile/HttpServletRequest) — источник
@@ -322,9 +322,9 @@ public class TaintEngine {
         String type = p.getType().asString();
         if (handler && (SIMPLE_TYPES.contains(type) || WEB_PARAM_TYPES.contains(type))) {
             if (WEB_PARAM_TYPES.contains(type)) {
-                return "параметр " + p.getNameAsString() + " (" + type + " в контроллере)";
+                return "parameter " + p.getNameAsString() + " (" + type + " in controller)";
             }
-            return "параметр " + p.getNameAsString() + " (ввод контроллера)";
+            return "parameter " + p.getNameAsString() + " (controller input)";
         }
         return null;
     }

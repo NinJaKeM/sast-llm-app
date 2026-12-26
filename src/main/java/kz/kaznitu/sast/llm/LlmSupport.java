@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Общая часть LLM-провайдеров: системный промпт, формирование пользовательского
- * запроса с находками и разбор структурированного JSON-ответа модели.
+ * Shared LLM provider logic: system prompt, user prompt with findings,
+ * and parsing of the structured JSON response.
  */
 public final class LlmSupport {
 
@@ -21,38 +21,38 @@ public final class LlmSupport {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     public static final String SYSTEM_PROMPT = """
-            Ты — эксперт по безопасности приложений (AppSec) и статическому анализу кода на Spring Boot.
-            Тебе дают находки предварительного сканера (правила на регулярных выражениях и AST). Они шумные:
-            часть — ложные срабатывания, часть — реальный риск.
+            You are an application security (AppSec) and static analysis expert for Spring Boot code.
+            You receive findings from a preliminary scanner (regex and AST rules). They are noisy:
+            some are false positives, some are real risk.
 
-            Для находок-стоков дан результат анализа потоков данных (taint): поле reachable
-            (true — в сток дотекает пользовательский ввод, false — только константы) и dataFlow
-            (источник → сток). Используй его: reachable=false обычно означает ложное срабатывание
-            или низкий риск; reachable=true повышает эксплуатируемость и уверенность.
-            Поле context (если есть) содержит несколько соседних строк кода/конфигурации вокруг находки
-            с номерами строк; строка самой находки помечена знаком «>». Используй контекст, чтобы
-            отличить реальную уязвимость от безопасного совпадения.
+            For sink findings you get the data-flow (taint) verdict: field reachable
+            (true - user input flows into the sink, false - only constants do) and dataFlow
+            (source -> sink). Use it: reachable=false usually means a false positive or low risk;
+            reachable=true raises exploitability and confidence.
+            Field context (when present) contains several surrounding code/config lines around the finding
+            with line numbers; the finding line is marked with '>'. Use the context to tell a real
+            vulnerability from a benign match.
 
-            Для КАЖДОЙ находки оцени:
-            - severity: один из CRITICAL, HIGH, MEDIUM, LOW, INFO (с учётом контекста Spring Boot);
-            - exploitability: целое 0..100 — насколько реально проэксплуатировать в бою;
-            - confidence: целое 0..100 — уверенность, что это НЕ ложное срабатывание;
+            For EACH finding assess:
+            - severity: one of CRITICAL, HIGH, MEDIUM, LOW, INFO (consider Spring Boot context);
+            - exploitability: integer 0..100 - how realistic exploitation is in production;
+            - confidence: integer 0..100 - confidence that this is NOT a false positive;
             - falsePositive: true/false;
-            - rationale: 1–2 предложения по-русски, почему именно такая оценка;
-            - remediation: короткая конкретная рекомендация по исправлению по-русски.
+            - rationale: 1-2 sentences in English explaining the assessment;
+            - remediation: a short concrete fix recommendation in English.
 
-            Верни СТРОГО JSON-массив объектов с полями
+            Return STRICTLY a JSON array of objects with fields
             id, severity, exploitability, confidence, falsePositive, rationale, remediation.
-            Без markdown, без пояснений вокруг, только JSON-массив. Поле id копируй из входа без изменений.
+            No markdown, no surrounding text, only the JSON array. Copy the id field from the input unchanged.
             """;
 
     private LlmSupport() {
     }
 
-    /** Пользовательский промпт: компактный JSON-массив находок в блоке кода. */
+    /** User prompt: compact JSON array of findings in a code block. */
     public static String buildUserPrompt(List<Finding> findings) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Находки для оценки:\n```json\n[\n");
+        sb.append("Findings to assess:\n```json\n[\n");
         for (int i = 0; i < findings.size(); i++) {
             Finding f = findings.get(i);
             sb.append("  {")
@@ -75,7 +75,7 @@ public final class LlmSupport {
         return sb.toString();
     }
 
-    /** Полное экранирование строки для JSON (кавычки, слэши, переводы строк, управляющие символы). */
+    /** Full JSON string escaping (quotes, backslashes, newlines, control characters). */
     public static String escape(String s) {
         if (s == null) {
             return "";
@@ -104,14 +104,14 @@ public final class LlmSupport {
     }
 
     /**
-     * Разбирает ответ модели в оценки по идентификаторам находок.
-     * Терпим к markdown-обёртке и тексту вокруг JSON-массива.
+     * Parses the model response into assessments keyed by finding id.
+     * Tolerant to markdown fences and surrounding text.
      */
     public static Map<String, LlmAssessment> parseAssessments(String text) {
         Map<String, LlmAssessment> result = new HashMap<>();
         String json = extractJsonArray(text);
         if (json == null) {
-            log.warn("Не удалось найти JSON-массив в ответе модели.");
+            log.warn("No JSON array found in model response.");
             return result;
         }
         try {
@@ -133,7 +133,7 @@ public final class LlmSupport {
                 result.put(id, new LlmAssessment(id, sev, exploit, confidence, fp, rationale, remediation));
             }
         } catch (Exception e) {
-            log.warn("Ошибка разбора JSON от модели: {}", e.getMessage());
+            log.warn("Failed to parse JSON from model: {}", e.getMessage());
         }
         return result;
     }
@@ -157,8 +157,8 @@ public final class LlmSupport {
     }
 
     /**
-     * Выделяет первый JSON-массив из ответа (учитывая строки и вложенные скобки),
-     * чтобы модель могла отвечать в markdown-блоке или с пояснением вокруг.
+     * Extracts the first JSON array from the response (string- and bracket-aware)
+     * so the model may reply in a markdown block or with surrounding explanation.
      */
     public static String extractJsonArray(String text) {
         if (text == null) {

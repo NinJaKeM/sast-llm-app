@@ -116,14 +116,14 @@ public class SarifWriter {
 
     private String message(Finding f) {
         StringBuilder sb = new StringBuilder();
-        sb.append("[приоритет ").append(f.getPriorityScore()).append("] ").append(f.getRuleName()).append(".");
+        sb.append("[priority ").append(f.getPriorityScore()).append("] ").append(f.getRuleName()).append(".");
         if (Boolean.TRUE.equals(f.getReachable()) && f.getDataFlow() != null) {
-            sb.append(" Поток: ").append(f.getDataFlow()).append(".");
+            sb.append(" Data flow: ").append(f.getDataFlow()).append(".");
         } else if (Boolean.FALSE.equals(f.getReachable())) {
-            sb.append(" Пользовательский ввод в сток не прослеживается.");
+            sb.append(" User input does not reach the sink.");
         }
         if (f.getRemediation() != null && !f.getRemediation().isBlank()) {
-            sb.append(" Рекомендация: ").append(f.getRemediation());
+            sb.append(" Recommendation: ").append(f.getRemediation());
         }
         if (f.getCwe() != null) {
             sb.append(" (").append(f.getCwe()).append(")");

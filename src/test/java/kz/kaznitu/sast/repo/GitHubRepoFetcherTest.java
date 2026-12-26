@@ -215,8 +215,8 @@ class GitHubRepoFetcherTest {
             GitHubRepoFetcher f = new GitHubRepoFetcher("", 10_000_000, 20_000_000, 1000, base, base);
             IOException ex = assertThrows(IOException.class,
                     () -> f.fetch("https://github.com/owner/missing", dir.resolve("work")));
-            assertTrue(ex.getMessage().contains("404") || ex.getMessage().contains("не найдены"),
-                    "Сообщение должно объяснять причину: " + ex.getMessage());
+            assertTrue(ex.getMessage().contains("404") || ex.getMessage().contains("not found"),
+                    "Message should explain the cause: " + ex.getMessage());
         } finally {
             server.stop(0);
         }

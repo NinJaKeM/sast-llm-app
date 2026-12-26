@@ -9,11 +9,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Эвристический анализатор без обращения к сети. Используется, когда не задан
- * ANTHROPIC_API_KEY, чтобы демо работало полностью автономно.
+ * Network-free heuristic analyzer used when no LLM API key is configured,
+ * so the demo works fully offline.
  *
- * Логика намеренно простая: серьёзность берётся из правила, эксплуатируемость и
- * уверенность выводятся из класса и серьёзности, рекомендации — шаблонные по CWE.
+ * <p>The logic is intentionally simple: severity comes from the rule,
+ * exploitability and confidence are derived from the category and severity,
+ * remediation is a template per CWE.</p>
  */
 public class MockLlmAnalyzer implements LlmAnalyzer {
 
@@ -40,25 +41,25 @@ public class MockLlmAnalyzer implements LlmAnalyzer {
                 case INFO -> 5;
             };
             if (f.getCategory() == Category.TECH_DEBT) {
-                exploit = Math.min(exploit, 15); // техдолг сам по себе не эксплуатируется
+                exploit = Math.min(exploit, 15); // technical debt itself is not exploitable
             }
             int confidence = f.getCategory() == Category.SECURITY ? 65 : 75;
 
-            // Учитываем анализ потоков данных (taint)
+            // Take data-flow analysis (taint) into account
             String taintNote = "";
             if (Boolean.TRUE.equals(f.getReachable())) {
                 exploit = Math.min(100, exploit + 10);
                 confidence = Math.min(100, confidence + 20);
-                taintNote = " Сток достижим из пользовательского ввода (" + f.getDataFlow() + ").";
+                taintNote = " The sink is reachable from user input (" + f.getDataFlow() + ").";
             } else if (Boolean.FALSE.equals(f.getReachable())) {
                 exploit = Math.max(5, exploit - 30);
                 confidence = Math.max(10, confidence - 20);
-                taintNote = " Пользовательский ввод в сток не прослеживается — вероятно, низкий риск.";
+                taintNote = " User input does not reach the sink - likely low risk.";
             }
 
             String remediation = remediationFor(f.getCwe(), f.getRuleId());
-            String rationale = "Эвристическая оценка (mock-режим): серьёзность по правилу "
-                    + f.getRuleId() + ", класс " + f.getCategory() + "." + taintNote;
+            String rationale = "Heuristic assessment (mock mode): severity from rule "
+                    + f.getRuleId() + ", category " + f.getCategory() + "." + taintNote;
             result.put(f.getId(), new LlmAssessment(
                     f.getId(), sev, exploit, confidence, false, rationale, remediation));
         }
@@ -67,27 +68,27 @@ public class MockLlmAnalyzer implements LlmAnalyzer {
 
     private String remediationFor(String cwe, String ruleId) {
         if (cwe == null) {
-            return "Устранить технический долг: отрефакторить участок, убрать отладочный код, добавить обработку ошибок.";
+            return "Pay down the technical debt: refactor this code, remove debug output, add proper error handling.";
         }
         return switch (cwe) {
-            case "CWE-89" -> "Использовать параметризованные запросы (PreparedStatement / именованные параметры JPA).";
-            case "CWE-352" -> "Не отключать CSRF для stateful-эндпоинтов; при stateless-API использовать токены/SameSite-cookie.";
-            case "CWE-798" -> "Вынести секрет в переменные окружения или в менеджер секретов (Vault), убрать из кода и конфигов в VCS.";
-            case "CWE-78" -> "Избегать вызова ОС-команд; при необходимости — строгая валидация и запрет shell-интерполяции.";
-            case "CWE-502" -> "Не десериализовать недоверенные данные; использовать безопасные форматы (JSON с фильтрацией типов).";
-            case "CWE-327" -> "Заменить на стойкие алгоритмы: SHA-256+, AES-GCM вместо ECB/DES/MD5/SHA-1.";
-            case "CWE-295" -> "Не отключать проверку сертификатов; использовать корректный truststore.";
-            case "CWE-22" -> "Нормализовать и валидировать путь, ограничить базовым каталогом (canonical path).";
-            case "CWE-284", "CWE-200" -> "Ограничить доступ: закрыть лишние эндпоинты, настроить авторизацию по ролям.";
-            case "CWE-918" -> "Проверять URL по белому списку хостов и схем; запретить запросы во внутреннюю сеть (metadata, localhost).";
-            case "CWE-601" -> "Не принимать цель редиректа из ввода напрямую; использовать белый список относительных путей или ID.";
-            case "CWE-917" -> "Не вычислять выражения из пользовательского ввода; использовать SimpleEvaluationContext или фиксированные шаблоны.";
-            case "CWE-611" -> "Отключить DOCTYPE и внешние сущности: disallow-doctype-decl=true, external-general-entities=false, ACCESS_EXTERNAL_DTD=\"\".";
-            case "CWE-942" -> "Не использовать '*' в CORS для credentialed-запросов; перечислить доверенные источники явно.";
-            case "CWE-90" -> "Экранировать спецсимволы LDAP-фильтра (RFC 4515) или использовать параметризованные запросы.";
-            case "CWE-79" -> "Кодировать вывод (HtmlUtils.htmlEscape, OWASP Encoder) перед записью в ответ; включить CSP.";
-            case "CWE-532" -> "Не логировать пароли, токены и персональные данные; маскировать значения или убрать их из сообщения.";
-            default -> "Проверить участок и применить рекомендации OWASP для " + cwe + ".";
+            case "CWE-89" -> "Use parameterized queries (PreparedStatement / JPA named parameters).";
+            case "CWE-352" -> "Do not disable CSRF for stateful endpoints; use tokens / SameSite cookies for stateless APIs.";
+            case "CWE-798" -> "Move the secret to environment variables or a secret manager (Vault); remove it from code and VCS configs.";
+            case "CWE-78" -> "Avoid OS command execution; if unavoidable, strictly validate input and never interpolate shell syntax.";
+            case "CWE-502" -> "Do not deserialize untrusted data; use safe formats (JSON with type filtering).";
+            case "CWE-327" -> "Replace with strong algorithms: SHA-256+, AES-GCM instead of ECB/DES/MD5/SHA-1.";
+            case "CWE-295" -> "Do not disable certificate verification; use a proper truststore.";
+            case "CWE-22" -> "Normalize and validate the path, restrict it to a base directory (canonical path).";
+            case "CWE-284", "CWE-200" -> "Restrict access: close unnecessary endpoints, configure role-based authorization.";
+            case "CWE-918" -> "Validate URLs against a host/scheme allowlist; block requests to internal networks (metadata, localhost).";
+            case "CWE-601" -> "Never take redirect targets directly from input; use an allowlist of relative paths or IDs.";
+            case "CWE-917" -> "Do not evaluate user-supplied expressions; use SimpleEvaluationContext or fixed templates.";
+            case "CWE-611" -> "Disable DOCTYPE and external entities: disallow-doctype-decl=true, external-general-entities=false, ACCESS_EXTERNAL_DTD=\"\".";
+            case "CWE-942" -> "Do not use '*' in CORS for credentialed requests; list trusted origins explicitly.";
+            case "CWE-90" -> "Escape LDAP filter special characters (RFC 4515) or use parameterized searches.";
+            case "CWE-79" -> "Encode output (HtmlUtils.htmlEscape, OWASP Encoder) before writing to the response; enable CSP.";
+            case "CWE-532" -> "Do not log passwords, tokens or personal data; mask values or remove them from messages.";
+            default -> "Review this code and apply the OWASP recommendation for " + cwe + ".";
         };
     }
 }
