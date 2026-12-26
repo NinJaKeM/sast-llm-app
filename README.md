@@ -4,12 +4,23 @@ Spring Boot-приложение к исследовательскому про�
 **«Разработка интеллектуальной системы анализа и приоритизации технического долга
 и рисков безопасности в проектах на Spring Boot на основе больших языковых моделей»**.
 
+**Кратко:** SAST-анализатор для Spring Boot — 24 правила, межпроцедурный анализ потоков
+данных (taint), оценка находок LLM (12 провайдеров или mock-эвристика), единый балл риска
+0–100, **англоязычный веб-интерфейс в стиле SonarQube** (Projects · Overview · Issues ·
+Rules · Quality Gate), анализ GitHub-репозиториев по URL, baseline/diff, REST API,
+CLI security-gate, SARIF 2.1.0, Docker и GitHub Actions.
+
+- Подробная инструкция: [ИНСТРУКЦИЯ.md](ИНСТРУКЦИЯ.md)
+- Отчёт о реализации: [ОТЧЁТ_О_РЕАЛИЗАЦИИ.md](ОТЧЁТ_О_РЕАЛИЗАЦИИ.md)
+- Переменные окружения: [.env.example](.env.example)
+
 Полный конвейер с веб-панелью, хранением отчётов в БД, асинхронными задачами,
 анализом Java по AST и подключаемыми LLM-провайдерами:
 
 ```
-                    ┌──────────────── Веб-панель (dashboard) ────────────────┐
-                    │  запуск анализа · список прогонов · отчёт с фильтрами   │
+                    ┌───── Веб-интерфейс (английский, стиль SonarQube) ──────┐
+                    │ Projects · Overview · Issues · Rules · Quality Gate     │
+                    │ запуск анализа (path / GitHub URL) · фильтры · рейтинги │
                     └───────────────────────────┬────────────────────────────┘
                                                  │ REST (job API)
 Исходники проекта                                ▼
@@ -23,10 +34,10 @@ Spring Boot-приложение к исследовательскому про�
       │     Ollama / LM Studio / vLLM / любой OpenAI-совместимый API
       │     (или автономная эвристика без сети)
       ▼
-[3] Приоритизация ──► единый балл риска 0..100, сортировка
+[3] Приоритизация ──► единый балл риска 0..100, сортировка, baseline/diff, Quality Gate
       │
       ▼
-[4] Хранение в БД (H2 + JPA) ──► отчёты доступны по /api/runs
+[4] Хранение в БД (H2 + JPA) ──► отчёты доступны по /api/runs, портфель — /api/projects
 ```
 
 ## Требования
@@ -232,6 +243,11 @@ curl http://localhost:8080/api/runs/<runId>
 curl -X POST "http://localhost:8080/api/analyze/sample?variant=advanced"
 curl http://localhost:8080/api/rules
 curl http://localhost:8080/api/llm/providers
+curl http://localhost:8080/api/projects
+curl http://localhost:8080/api/quality-gate
+
+# если включён SAST_API_KEY — добавьте заголовок к запросам /api/** (кроме /api/health):
+curl -H "X-API-Key: <ключ>" http://localhost:8080/api/projects
 ```
 
 Консоль БД (для просмотра таблиц `scan_run`, `finding`) по умолчанию **выключена**;
@@ -246,6 +262,8 @@ JDBC URL `jdbc:h2:file:./data/sastdb`, пользователь `sa`.
 - **Локальные пути:** `SAST_ALLOW_LOCAL_PATHS=false` запрещает `{"path":"..."}` через API
   (остаются GitHub-URL и встроенные примеры) — рекомендуется для публичного развёртывания.
 - **H2-консоль** выключена по умолчанию (`SAST_H2_CONSOLE=true` для отладки).
+- **Кэширование UI/API отключено** (`NoStoreFilter`: `Cache-Control: no-store, no-cache,
+  must-revalidate`) — после обновления приложения браузер не показывает старую страницу.
 - **Пул асинхронных задач:** `core-size=2`, `max-size=4`, `queue-capacity=50`
   (`spring.task.execution.pool.*`), чтобы параллельные прогоны не перегружали сервер.
 - **Пример окружения:** [.env.example](.env.example) — скопируйте в `.env` и заполните нужное
